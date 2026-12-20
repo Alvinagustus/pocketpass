@@ -237,7 +237,7 @@ export default function RecipientClaimPage({
                 </button>
                 {error && <p className="text-xs font-medium text-rose-700">{error}</p>}
                 <p className="text-xs text-slate-500">
-                  Your private key stays strictly in this browser/authenticator. This invite holds zero spending power until the Owner verifies your 4-digit SAS code and signs <code className="font-mono">add_context_rule</code> on-chain.
+                  Your private key stays strictly in this browser or authenticator. This invite has zero spending power until the Owner verifies your 4-digit code and approves the pass.
                 </p>
               </div>
             )}
@@ -279,7 +279,7 @@ export default function RecipientClaimPage({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-xs font-medium text-teal-800 underline hover:text-teal-950"
                   >
-                    View add_context_rule TX on Stellar Expert <ExternalLink className="h-3.5 w-3.5" />
+                    View approval on Stellar Expert <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
                 <div className="pt-2">

@@ -37,10 +37,9 @@ export function PolicyControls({
     <div className="rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">On-Chain Policy Controls</h3>
+          <h3 className="text-sm font-semibold text-slate-900">Pass Controls</h3>
           <p className="text-xs text-slate-500">
-            Rule #{ruleId ?? "none"} · {dailyCap} {asset}/day ·{" "}
-            {STELLAR_CONFIG.defaults.ledgersPerDay.toLocaleString()} ledgers/period
+            Daily limit: {dailyCap} {asset}/day · Resets every 24h on Stellar
           </p>
         </div>
         <button
@@ -58,12 +57,12 @@ export function PolicyControls({
           {ruleActive && !frozen ? (
             <>
               <ShieldCheck className="h-4 w-4 text-teal-700" />
-              <span className="text-teal-900">Active On-Chain ContextRule</span>
+              <span className="text-teal-900">Active on Stellar</span>
             </>
           ) : (
             <>
               <Snowflake className="h-4 w-4 text-rose-700" />
-              <span className="text-rose-900">Revoked / Frozen On-Chain</span>
+              <span className="text-rose-900">Frozen on Stellar</span>
             </>
           )}
         </div>
@@ -93,7 +92,7 @@ export function PolicyControls({
             ) : (
               <Unlock className="h-4 w-4" />
             )}
-            {freezeBusy ? "Re-adding Rule..." : "Unfreeze Pass (add_context_rule)"}
+            {freezeBusy ? "Unfreezing..." : "Unfreeze Pass"}
           </button>
         ) : (
           <button
@@ -107,7 +106,7 @@ export function PolicyControls({
             ) : (
               <Snowflake className="h-4 w-4" />
             )}
-            {freezeBusy ? "Revoking Rule..." : "Freeze Pass (remove_context_rule)"}
+            {freezeBusy ? "Freezing..." : "Freeze Pass"}
           </button>
         )}
         {!canFreezeOnChain && (

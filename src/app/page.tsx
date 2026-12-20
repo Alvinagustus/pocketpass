@@ -250,10 +250,11 @@ function CardStudioInner() {
       setOwnerVault(vault);
       appendLog({
         status: "approved",
+        title: "Vault Created",
         amountUsdc: data.initialFundXlm ?? 0,
         assetUnit: "XLM",
         destination: vault.contractId,
-        detail: "Deployed your OZ v0.8.0 Owner Smart Account Vault on Stellar Testnet.",
+        detail: `Smart Account deployed on Stellar Testnet with ${data.initialFundXlm ?? 0} XLM.`,
         txHash: data.deployTxHash,
       });
       setNotice({
@@ -310,7 +311,7 @@ function CardStudioInner() {
     if (!ownerVault) {
       setNotice({
         tone: "error",
-        text: "Create or connect your Owner Vault first so you can sign add_context_rule on-chain.",
+        text: "Create or connect your Owner Vault first before approving this pass.",
       });
       return;
     }
@@ -336,7 +337,7 @@ function CardStudioInner() {
         triggerFeedback("rejected");
         setNotice({
           tone: "error",
-          text: result.error ?? "On-chain add_context_rule was rejected.",
+          text: result.error ?? "Pass approval was rejected on-chain.",
         });
         return;
       }
@@ -375,15 +376,16 @@ function CardStudioInner() {
       triggerFeedback("approved");
       appendLog({
         status: "approved",
+        title: `Pass Approved · ${claim.label}`,
         amountUsdc: claim.dailyCapUsdc,
         assetUnit: claim.asset ?? "XLM",
         destination: ownerVault.contractId,
-        detail: `Owner signed add_context_rule #${ruleId} (${claim.label}) on-chain and burned invite.`,
+        detail: `Daily limit ${claim.dailyCapUsdc} ${claim.asset ?? "XLM"}/day activated on-chain. Invite link closed.`,
         txHash: result.hash,
       });
       setNotice({
         tone: "info",
-        text: `Approved on-chain as ContextRule #${ruleId}. Invite link burned.`,
+        text: `Pass "${claim.label}" approved on-chain. Invite link closed.`,
       });
       await loadClaims();
       await loadLiveChainState();
@@ -437,15 +439,16 @@ function CardStudioInner() {
       triggerFeedback("rejected");
       appendLog({
         status: "rejected",
+        title: `Pass Frozen · ${selectedPass.label}`,
         amountUsdc: selectedPass.dailyCapUsdc,
         assetUnit: selectedPass.asset ?? "XLM",
         destination: ownerVault.contractId,
-        detail: `Owner executed remove_context_rule #${selectedPass.contextRuleId} (${selectedPass.label}) on-chain.`,
+        detail: "Spending paused on-chain. You can unfreeze it anytime.",
         txHash: res.hash,
       });
       setNotice({
         tone: "info",
-        text: `Pass Rule #${selectedPass.contextRuleId} revoked on-chain.`,
+        text: `Pass "${selectedPass.label}" frozen on-chain.`,
       });
       await loadClaims();
       await loadLiveChainState();
@@ -498,15 +501,16 @@ function CardStudioInner() {
       triggerFeedback("approved");
       appendLog({
         status: "approved",
+        title: `Pass Unfrozen · ${selectedPass.label}`,
         amountUsdc: selectedPass.dailyCapUsdc,
         assetUnit: selectedPass.asset ?? "XLM",
         destination: ownerVault.contractId,
-        detail: `Owner unfroze pass via add_context_rule #${ruleId} (${selectedPass.label}) on-chain.`,
+        detail: `Spending re-enabled (${selectedPass.dailyCapUsdc} ${selectedPass.asset ?? "XLM"}/day) on-chain.`,
         txHash: result.hash,
       });
       setNotice({
         tone: "info",
-        text: `Pass unfrozen on-chain as ContextRule #${ruleId}.`,
+        text: `Pass "${selectedPass.label}" unfrozen on-chain.`,
       });
       await loadClaims();
       await loadLiveChainState();
@@ -563,7 +567,7 @@ function CardStudioInner() {
           assetUnit: selectedPass.asset ?? "XLM",
           destination,
           detail: result.rejectedOnChain
-            ? `Rejected on-chain (${result.rawError ?? result.error})`
+            ? "Blocked by on-chain spending limit or frozen pass."
             : result.error ?? "Transfer failed.",
         });
         return;
@@ -1023,7 +1027,7 @@ function CardStudioInner() {
                 rel="noreferrer"
                 className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-teal-700 underline hover:text-teal-900"
               >
-                Approval add_context_rule TX <ExternalLink className="h-3.5 w-3.5" />
+                View approval transaction <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
           </div>

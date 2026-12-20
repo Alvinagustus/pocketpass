@@ -7,6 +7,7 @@ export interface ActivityEntry {
   id: string;
   timestamp: string;
   status: "approved" | "rejected";
+  title?: string;
   amountUsdc: number;
   assetUnit?: string;
   destination: string;
@@ -21,11 +22,11 @@ interface ActivityLogProps {
 export function ActivityLog({ entries }: ActivityLogProps) {
   return (
     <div className="rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
-      <h3 className="text-sm font-semibold text-slate-900">On-Chain Activity Log</h3>
+      <h3 className="text-sm font-semibold text-slate-900">Activity</h3>
 
       {entries.length === 0 ? (
         <p className="mt-3 text-sm text-slate-500">
-          No spend attempts yet. Try the over-limit check (60 USDC) or a valid payment (20 USDC).
+          No activity yet. Create a pass, approve it, or send a payment to see confirmed transactions here.
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-[#eceae3]">
@@ -42,12 +43,20 @@ export function ActivityLog({ entries }: ActivityLogProps) {
                 )}
                 <div>
                   <p className="text-sm font-medium text-slate-900">
-                    {entry.status === "approved" ? "Sent" : "Rejected"}{" "}
-                    <span className="font-mono">{entry.amountUsdc} {entry.assetUnit ?? "XLM"}</span>
+                    {entry.title ? (
+                      entry.title
+                    ) : (
+                      <>
+                        {entry.status === "approved" ? "Sent" : "Blocked"}{" "}
+                        <span className="font-mono">
+                          {entry.amountUsdc} {entry.assetUnit ?? "XLM"}
+                        </span>
+                      </>
+                    )}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">{entry.detail}</p>
                   <p className="mt-0.5 font-mono text-[11px] text-slate-400">
-                    to {entry.destination.slice(0, 8)}...{entry.destination.slice(-6)} · {entry.timestamp}
+                    {entry.destination.slice(0, 8)}...{entry.destination.slice(-6)} · {entry.timestamp}
                   </p>
                 </div>
               </div>
