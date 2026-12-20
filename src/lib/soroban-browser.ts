@@ -15,10 +15,80 @@ import {
   KNOWN_AUTH_DIGEST_SCHEMES,
   computeEntryAuthDigest,
   createSpendingLimitParams,
-  signAuthEntryWithSigners,
   signerToScVal,
 } from "smart-account-kit";
 import { STELLAR_CONFIG, getAssetConfig, type AssetCode } from "./stellar-config";
+import { signAuthDigestWithPasskey } from "./webauthn-p256";
+
+export type LocalSignerConfig =
+  | { signerType: "webauthn"; publicKeyHex: string; credentialId: string }
+  | { signerType: "ed25519"; secret: string };
+
+function buildContractSignerObj(config: LocalSignerConfig): Parameters<typeof signerToScVal>[0] {
+  if (config.signerType === "webauthn") {
+    const pubBytes = hexToUint8(config.publicKeyHex);
+    const credBytes = base64UrlToUint8(config.credentialId);
+    const keyData = new Uint8Array(pubBytes.length + credBytes.length);
+    keyData.set(pubBytes, 0);
+    keyData.set(credBytes, pubBytes.length);
+    return {
+      tag: "External",
+      values: [STELLAR_CONFIG.contracts.webauthnVerifier, keyData],
+    };
+  }
+  const kp = Keypair.fromSecret(config.secret);
+  return {
+    tag: "External",
+    values: [STELLAR_CONFIG.contracts.ed25519Verifier, kp.rawPublicKey()],
+  };
+}
+
+async function signAuthEntriesWithLocalSigner(input: {
+  authEntries: xdr.SorobanAuthorizationEntry[];
+  latestLedger: number;
+  contextRuleIds: number[];
+  signerConfig: LocalSignerConfig;
+}): Promise<xdr.SorobanAuthorizationEntry[]> {
+  const authDigestScheme = getAuthDigestScheme();
+  const expiration = input.latestLedger + 120;
+  const contractSigner = buildContractSignerObj(input.signerConfig);
+  const ed25519Signer =
+    input.signerConfig.signerType === "ed25519"
+      ? new Ed25519Signer(
+          Keypair.fromSecret(input.signerConfig.secret),
+          STELLAR_CONFIG.contracts.ed25519Verifier
+        )
+      : null;
+
+  const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
+  for (const entry of input.authEntries) {
+    if (isAddressAuthEntry(entry)) {
+      const { authDigest } = computeEntryAuthDigest(
+        STELLAR_CONFIG.networkPassphrase,
+        entry,
+        expiration,
+        input.contextRuleIds,
+        authDigestScheme as never
+      );
+      const sigBytes =
+        input.signerConfig.signerType === "webauthn"
+          ? await signAuthDigestWithPasskey({
+              authDigest,
+              credentialId: input.signerConfig.credentialId,
+            })
+          : await ed25519Signer!.signAuthDigest(authDigest);
+      const payload = buildAuthPayloadScVal(
+        input.contextRuleIds,
+        contractSigner,
+        sigBytes
+      );
+      signedAuth.push(updateAddressCredentials(entry, expiration, payload));
+    } else {
+      signedAuth.push(entry);
+    }
+  }
+  return signedAuth;
+}
 
 const SIM_SOURCE_PUBLIC_KEY = "GBLUQI3AOWNPAO5QTALPCN353A5WR24YEBRMHDHG2N4LHZBIDC2DEXY2";
 
@@ -207,7 +277,8 @@ async function submitToSponsor(
  */
 export async function executeOwnerAddRule(input: {
   vaultContractId: string;
-  ownerSecret: string;
+  ownerSecret?: string;
+  ownerSigner?: LocalSignerConfig;
   asset: AssetCode;
   label: string;
   dailyCap: number;
@@ -215,11 +286,12 @@ export async function executeOwnerAddRule(input: {
   spenderPublicKeyHex: string;
   spenderCredentialId?: string;
 }): Promise<SponsorResult & { contextRuleId?: number }> {
-  const ownerKp = Keypair.fromSecret(input.ownerSecret);
-  const ownerAuthSigner = new Ed25519Signer(
-    ownerKp,
-    STELLAR_CONFIG.contracts.ed25519Verifier
-  );
+  const signerConfig: LocalSignerConfig =
+    input.ownerSigner ??
+    (() => {
+      if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
+      return { signerType: "ed25519", secret: input.ownerSecret };
+    })();
   const assetCfg = getAssetConfig(input.asset);
   const capStroops = BigInt(Math.round(input.dailyCap * 10_000_000));
   const slParams = createSpendingLimitParams(
@@ -265,26 +337,12 @@ export async function executeOwnerAddRule(input: {
     ]
   );
 
-  const authDigestScheme = getAuthDigestScheme();
-  const expiration = latestLedger + 120;
-  const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
-
-  for (const entry of authEntries) {
-    if (isAddressAuthEntry(entry)) {
-      const { authDigest } = computeEntryAuthDigest(
-        STELLAR_CONFIG.networkPassphrase,
-        entry,
-        expiration,
-        [0],
-        authDigestScheme as never
-      );
-      const sigBytes = await ownerAuthSigner.signAuthDigest(authDigest);
-      const payload = buildAuthPayloadScVal([0], ownerAuthSigner.signer, sigBytes);
-      signedAuth.push(updateAddressCredentials(entry, expiration, payload));
-    } else {
-      signedAuth.push(entry);
-    }
-  }
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [0],
+    signerConfig,
+  });
 
   const sponsored = await submitToSponsor(func, signedAuth);
   let contextRuleId: number | undefined;
@@ -310,14 +368,16 @@ export async function executeOwnerAddRule(input: {
  */
 export async function executeOwnerRemoveRule(input: {
   vaultContractId: string;
-  ownerSecret: string;
+  ownerSecret?: string;
+  ownerSigner?: LocalSignerConfig;
   contextRuleId: number;
 }): Promise<SponsorResult> {
-  const ownerKp = Keypair.fromSecret(input.ownerSecret);
-  const ownerAuthSigner = new Ed25519Signer(
-    ownerKp,
-    STELLAR_CONFIG.contracts.ed25519Verifier
-  );
+  const signerConfig: LocalSignerConfig =
+    input.ownerSigner ??
+    (() => {
+      if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
+      return { signerType: "ed25519", secret: input.ownerSecret };
+    })();
 
   const { func, latestLedger, authEntries } = await simulateAuthEntries(
     input.vaultContractId,
@@ -325,33 +385,19 @@ export async function executeOwnerRemoveRule(input: {
     [nativeToScVal(input.contextRuleId, { type: "u32" })]
   );
 
-  const authDigestScheme = getAuthDigestScheme();
-  const expiration = latestLedger + 120;
-  const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
-
-  for (const entry of authEntries) {
-    if (isAddressAuthEntry(entry)) {
-      const { authDigest } = computeEntryAuthDigest(
-        STELLAR_CONFIG.networkPassphrase,
-        entry,
-        expiration,
-        [0],
-        authDigestScheme as never
-      );
-      const sigBytes = await ownerAuthSigner.signAuthDigest(authDigest);
-      const payload = buildAuthPayloadScVal([0], ownerAuthSigner.signer, sigBytes);
-      signedAuth.push(updateAddressCredentials(entry, expiration, payload));
-    } else {
-      signedAuth.push(entry);
-    }
-  }
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [0],
+    signerConfig,
+  });
 
   return submitToSponsor(func, signedAuth);
 }
 
 /**
  * Spender-signed on-chain asset transfer (XLM or USDC SAC) governed by SpendingLimit.
- * Signs directly in the browser with the Spender's own Ed25519 secret.
+ * Supports hardware WebAuthn Passkeys (P-256) and Ed25519 fallback.
  */
 export async function executeSpenderTransfer(input: {
   vaultContractId: string;
@@ -359,13 +405,15 @@ export async function executeSpenderTransfer(input: {
   asset: AssetCode;
   destination: string;
   amount: number;
-  spenderSecret: string;
+  spenderSecret?: string;
+  spenderSigner?: LocalSignerConfig;
 }): Promise<SponsorResult> {
-  const spenderKp = Keypair.fromSecret(input.spenderSecret);
-  const spenderAuthSigner = new Ed25519Signer(
-    spenderKp,
-    STELLAR_CONFIG.contracts.ed25519Verifier
-  );
+  const signerConfig: LocalSignerConfig =
+    input.spenderSigner ??
+    (() => {
+      if (!input.spenderSecret) throw new Error("Missing spender signer credentials.");
+      return { signerType: "ed25519", secret: input.spenderSecret };
+    })();
   const assetCfg = getAssetConfig(input.asset);
   const amountStroops = BigInt(Math.round(input.amount * 10_000_000));
 
@@ -379,23 +427,12 @@ export async function executeSpenderTransfer(input: {
     ]
   );
 
-  const authDigestScheme = getAuthDigestScheme();
-  const expiration = latestLedger + 120;
-  const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
-
-  for (const entry of authEntries) {
-    if (isAddressAuthEntry(entry)) {
-      const signed = await signAuthEntryWithSigners(entry, [spenderAuthSigner], {
-        networkPassphrase: STELLAR_CONFIG.networkPassphrase,
-        authDigestScheme: authDigestScheme as never,
-        contextRuleIds: [input.contextRuleId],
-        expiration,
-      });
-      signedAuth.push(signed);
-    } else {
-      signedAuth.push(entry);
-    }
-  }
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [input.contextRuleId],
+    signerConfig,
+  });
 
   return submitToSponsor(func, signedAuth);
 }

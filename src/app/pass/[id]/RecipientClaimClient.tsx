@@ -14,12 +14,7 @@ import {
 } from "lucide-react";
 import type { ClaimRecord } from "@/lib/claims";
 import { getExplorerTxUrl } from "@/lib/stellar-config";
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+import { bytesToHex, registerPocketPasskey } from "@/lib/webauthn-p256";
 
 export default function RecipientClaimPage({
   params,
@@ -106,54 +101,28 @@ export default function RecipientClaimPage({
   }
 
   async function handleCreatePasskey() {
-    if (typeof window === "undefined" || !("PublicKeyCredential" in window)) {
-      setError("WebAuthn Passkey is not available here. Use Demo Ed25519 Key instead.");
-      return;
-    }
+    setError(null);
     try {
-      const challenge = crypto.getRandomValues(new Uint8Array(32));
-      const userId = crypto.getRandomValues(new Uint8Array(16));
-      const credential = (await navigator.credentials.create({
-        publicKey: {
-          challenge,
-          rp: { name: "PocketPass (Testnet)" },
-          user: {
-            id: userId,
-            name: `pass-${id.slice(0, 6)}`,
-            displayName: claim?.label ?? "PocketPass Recipient",
-          },
-          pubKeyCredParams: [{ alg: -7, type: "public-key" }],
-          authenticatorSelection: {
-            residentKey: "preferred",
-            userVerification: "preferred",
-          },
-          timeout: 60000,
-        },
-      })) as PublicKeyCredential | null;
+      const { credentialId, publicKeyHex } = await registerPocketPasskey({
+        userName: `pass-${id.slice(0, 8)}`,
+        displayName: claim?.label ?? "PocketPass Recipient",
+      });
 
-      if (!credential) {
-        setError("Passkey creation was cancelled.");
-        return;
-      }
-      const response = credential.response as AuthenticatorAttestationResponse;
-      const spki = response.getPublicKey?.();
-      const pubBytes = spki ? new Uint8Array(spki) : new Uint8Array(credential.rawId);
-      const publicKeyHex = bytesToHex(pubBytes);
-
+      // Only PUBLIC Passkey metadata stored locally. Private key never leaves the authenticator chip.
       localStorage.setItem(
         `pocketpass:spender:${id}`,
         JSON.stringify({
           signerType: "webauthn",
           publicKeyHex,
-          credentialId: credential.id,
-          deviceLabel: deviceLabel.trim() || "Secondary Device",
+          credentialId,
+          deviceLabel: deviceLabel.trim() || "Passkey Device",
         })
       );
 
       await submitPublicKey({
         signerType: "webauthn",
         publicKey: publicKeyHex,
-        credentialId: credential.id,
+        credentialId,
       });
     } catch (err) {
       setError(
@@ -250,7 +219,7 @@ export default function RecipientClaimPage({
                   className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#ddd9cf] bg-[#f5f4f0] px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-[#eceae3] disabled:opacity-50"
                 >
                   <KeyRound className="h-4 w-4" />
-                  Generate Local Ed25519 Spender Key
+                  Fallback: Ed25519 Key (No Passkey)
                 </button>
                 {error && <p className="text-xs font-medium text-rose-700">{error}</p>}
                 <p className="text-xs text-slate-500">

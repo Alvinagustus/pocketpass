@@ -27,7 +27,9 @@ import {
   executeOwnerRemoveRule,
   executeSpenderTransfer,
   fundVaultFromOwnerFriendbot,
+  type LocalSignerConfig,
 } from "@/lib/soroban-browser";
+import { registerPocketPasskey } from "@/lib/webauthn-p256";
 import {
   STELLAR_CONFIG,
   getAssetConfig,
@@ -41,11 +43,41 @@ type ActiveTab = "owner" | "spender";
 
 interface OwnerVault {
   contractId: string;
-  ownerSecret: string;
-  ownerPublicKey: string;
+  signerType?: "webauthn" | "ed25519";
+  ownerSecret?: string;
+  ownerPublicKey?: string;
   ownerPublicKeyHex: string;
+  credentialId?: string;
   vaultToken: string;
   deployTxHash?: string;
+}
+
+function getOwnerSignerConfig(vault: OwnerVault): LocalSignerConfig {
+  if (vault.signerType === "webauthn" && vault.credentialId) {
+    return {
+      signerType: "webauthn",
+      publicKeyHex: vault.ownerPublicKeyHex,
+      credentialId: vault.credentialId,
+    };
+  }
+  if (!vault.ownerSecret) {
+    throw new Error("Owner signer credentials are missing.");
+  }
+  return { signerType: "ed25519", secret: vault.ownerSecret };
+}
+
+function getSpenderSignerConfig(key: StoredSpenderKey): LocalSignerConfig {
+  if (key.signerType === "webauthn" && key.credentialId) {
+    return {
+      signerType: "webauthn",
+      publicKeyHex: key.publicKeyHex,
+      credentialId: key.credentialId,
+    };
+  }
+  if (!key.secret) {
+    throw new Error("Spender signer credentials are missing.");
+  }
+  return { signerType: "ed25519", secret: key.secret };
 }
 
 function generateVaultToken(): string {
@@ -249,14 +281,37 @@ function CardStudioInner() {
     setDeployingVault(true);
     setNotice(null);
     try {
-      const kp = Keypair.random();
-      const ownerPublicKeyHex = bytesToHex(kp.rawPublicKey());
+      const supportsWebAuthn =
+        typeof window !== "undefined" && "PublicKeyCredential" in window;
+
+      let signerType: "webauthn" | "ed25519" = "ed25519";
+      let ownerPublicKeyHex = "";
+      let credentialId: string | undefined;
+      let ownerSecret: string | undefined;
+      let ownerPublicKey: string | undefined;
+
+      if (supportsWebAuthn) {
+        const reg = await registerPocketPasskey({
+          userName: `owner-${Date.now().toString(36)}`,
+          displayName: "PocketPass Owner Vault",
+        });
+        signerType = "webauthn";
+        ownerPublicKeyHex = reg.publicKeyHex;
+        credentialId = reg.credentialId;
+      } else {
+        const kp = Keypair.random();
+        ownerPublicKeyHex = bytesToHex(kp.rawPublicKey());
+        ownerSecret = kp.secret();
+        ownerPublicKey = kp.publicKey();
+      }
+
       const res = await fetch("/api/account/deploy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ownerPublicKeyHex,
-          signerType: "ed25519",
+          signerType,
+          credentialId,
         }),
       });
       const data = (await res.json()) as {
@@ -272,9 +327,11 @@ function CardStudioInner() {
 
       const vault: OwnerVault = {
         contractId: data.contractId,
-        ownerSecret: kp.secret(),
-        ownerPublicKey: kp.publicKey(),
+        signerType,
+        ownerSecret,
+        ownerPublicKey,
         ownerPublicKeyHex,
+        credentialId,
         vaultToken: generateVaultToken(),
         deployTxHash: data.deployTxHash,
       };
@@ -286,12 +343,15 @@ function CardStudioInner() {
         amountUsdc: 0,
         assetUnit: "XLM",
         destination: vault.contractId,
-        detail: "Smart Account deployed on Stellar Testnet. Click Fund 10 XLM (Friendbot) to load balance.",
+        detail:
+          signerType === "webauthn"
+            ? "Smart Account secured by your hardware Passkey (no private key stored in browser)."
+            : "Smart Account deployed on Stellar Testnet. Click Fund 10 XLM (Friendbot) to load balance.",
         txHash: data.deployTxHash,
       });
       setNotice({
         tone: "info",
-        text: `Owner Vault deployed (${vault.contractId.slice(0, 6)}...${vault.contractId.slice(-4)}). Use "Fund 10 XLM (Friendbot)" to fund it yourself.`,
+        text: `Owner Vault deployed (${vault.contractId.slice(0, 6)}...${vault.contractId.slice(-4)}) secured with ${signerType === "webauthn" ? "WebAuthn Passkey" : "Ed25519 key"}. Use "Fund 10 XLM (Friendbot)" to fund it.`,
       });
       await loadLiveChainState();
     } catch (err) {
@@ -309,8 +369,10 @@ function CardStudioInner() {
     setFundingVault(true);
     setNotice(null);
     try {
+      // Ephemeral in-memory keypair for Friendbot funding only (never persisted to localStorage)
+      const fundingSecret = ownerVault.ownerSecret ?? Keypair.random().secret();
       const res = await fundVaultFromOwnerFriendbot({
-        ownerSecret: ownerVault.ownerSecret,
+        ownerSecret: fundingSecret,
         vaultContractId: ownerVault.contractId,
         amountXlm: 10,
       });
@@ -390,7 +452,7 @@ function CardStudioInner() {
     try {
       const result = await executeOwnerAddRule({
         vaultContractId: ownerVault.contractId,
-        ownerSecret: ownerVault.ownerSecret,
+        ownerSigner: getOwnerSignerConfig(ownerVault),
         asset: claim.asset ?? "XLM",
         label: claim.label,
         dailyCap: claim.dailyCapUsdc,
@@ -494,7 +556,7 @@ function CardStudioInner() {
     try {
       const res = await executeOwnerRemoveRule({
         vaultContractId: ownerVault.contractId,
-        ownerSecret: ownerVault.ownerSecret,
+        ownerSigner: getOwnerSignerConfig(ownerVault),
         contextRuleId: selectedPass.contextRuleId,
       });
       if (!res.success || !res.hash) {
@@ -540,7 +602,7 @@ function CardStudioInner() {
     try {
       const result = await executeOwnerAddRule({
         vaultContractId: ownerVault.contractId,
-        ownerSecret: ownerVault.ownerSecret,
+        ownerSigner: getOwnerSignerConfig(ownerVault),
         asset: selectedPass.asset ?? "XLM",
         label: selectedPass.label,
         dailyCap: selectedPass.dailyCapUsdc,
@@ -611,10 +673,14 @@ function CardStudioInner() {
       return;
     }
     const localKey = readSpenderKey(selectedPass.id);
-    if (!localKey || localKey.signerType !== "ed25519" || !localKey.secret) {
+    if (
+      !localKey ||
+      (localKey.signerType === "ed25519" && !localKey.secret) ||
+      (localKey.signerType === "webauthn" && !localKey.credentialId)
+    ) {
       setNotice({
         tone: "error",
-        text: "This browser does not hold the recipient's Ed25519 private key for this pass. Open the invite link /pass/[id] in this browser to generate a keypair.",
+        text: "This browser does not hold the Passkey or signing key for this pass. Open the invite link /pass/[id] in the device that claimed it.",
       });
       return;
     }
@@ -635,7 +701,7 @@ function CardStudioInner() {
         asset: selectedPass.asset ?? "XLM",
         destination,
         amount,
-        spenderSecret: localKey.secret,
+        spenderSigner: getSpenderSignerConfig(localKey),
       });
 
       if (!result.success) {
@@ -1008,9 +1074,11 @@ function CardStudioInner() {
               ) : (
                 <>
                   <p className="text-xs text-slate-600">
-                    {selectedSpenderKey?.signerType === "ed25519"
-                      ? `Local recipient key loaded (${selectedSpenderKey.deviceLabel ?? "Device"}). Every transfer is signed inside your browser with 0 XLM spender gas.`
-                      : "This browser does not hold an Ed25519 spender key for this pass. Open /pass/[id] here to create one."}
+                    {selectedSpenderKey?.signerType === "webauthn"
+                      ? `Hardware Passkey linked (${selectedSpenderKey.deviceLabel ?? "Device"}). Every payment asks for biometric verification with 0 XLM spender gas.`
+                      : selectedSpenderKey?.signerType === "ed25519"
+                        ? `Fallback Ed25519 key loaded (${selectedSpenderKey.deviceLabel ?? "Device"}). Every transfer is signed inside your browser with 0 XLM spender gas.`
+                        : "This browser does not hold the Passkey or signing key for this pass. Open /pass/[id] here to claim one."}
                   </p>
                   <div className="flex flex-wrap gap-2.5">
                     <button

@@ -7,24 +7,10 @@ import {
   listClaimsForVault,
   sanitizeClaim,
 } from "@/lib/claims";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
-const CREATE_WINDOW_MS = 60_000;
+const CREATE_WINDOW_SECONDS = 60;
 const CREATE_MAX_PER_IP = 15;
-const createRateStore = new Map<string, number[]>();
-
-function isCreateRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const timestamps = (createRateStore.get(ip) ?? []).filter(
-    (ts) => now - ts < CREATE_WINDOW_MS
-  );
-  if (timestamps.length >= CREATE_MAX_PER_IP) {
-    createRateStore.set(ip, timestamps);
-    return true;
-  }
-  timestamps.push(now);
-  createRateStore.set(ip, timestamps);
-  return false;
-}
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -60,9 +46,13 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const clientIp =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (isCreateRateLimited(clientIp)) {
+  const rl = await checkRateLimit({
+    bucket: "claims_create",
+    ip: getClientIp(request.headers),
+    limit: CREATE_MAX_PER_IP,
+    windowSeconds: CREATE_WINDOW_SECONDS,
+  });
+  if (rl.limited) {
     return NextResponse.json(
       {
         success: false,

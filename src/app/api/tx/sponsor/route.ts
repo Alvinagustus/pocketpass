@@ -12,29 +12,15 @@ import { decodeContractError } from "smart-account-kit";
 import { z } from "zod";
 import { STELLAR_CONFIG } from "@/lib/stellar-config";
 import { decodePolicyErrorFromEvents } from "@/lib/policies";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const SponsorBodySchema = z.object({
   funcXdr: z.string().min(10).max(16384),
   authXdrs: z.array(z.string().min(4).max(16384)).max(16).default([]),
 });
 
-const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_SECONDS = 60;
 const RATE_LIMIT_MAX = 25;
-const rateLimitStore = new Map<string, number[]>();
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const timestamps = (rateLimitStore.get(ip) ?? []).filter(
-    (ts) => now - ts < RATE_LIMIT_WINDOW_MS
-  );
-  if (timestamps.length >= RATE_LIMIT_MAX) {
-    rateLimitStore.set(ip, timestamps);
-    return true;
-  }
-  timestamps.push(now);
-  rateLimitStore.set(ip, timestamps);
-  return false;
-}
 
 async function waitForTx(server: rpc.Server, hash: string) {
   for (let i = 0; i < 30; i++) {
@@ -89,9 +75,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const clientIp =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (isRateLimited(clientIp)) {
+  const rl = await checkRateLimit({
+    bucket: "sponsor",
+    ip: getClientIp(request.headers),
+    limit: RATE_LIMIT_MAX,
+    windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+  });
+  if (rl.limited) {
     return NextResponse.json(
       {
         success: false,

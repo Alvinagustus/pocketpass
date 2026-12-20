@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { STELLAR_CONFIG } from "@/lib/stellar-config";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const RelayBodySchema = z
   .object({
@@ -12,23 +13,8 @@ const RelayBodySchema = z
     message: "Provide either xdr or func payload.",
   });
 
-const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_SECONDS = 60;
 const RATE_LIMIT_MAX = 20;
-const rateLimitStore = new Map<string, number[]>();
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const timestamps = (rateLimitStore.get(ip) ?? []).filter(
-    (ts) => now - ts < RATE_LIMIT_WINDOW_MS
-  );
-  if (timestamps.length >= RATE_LIMIT_MAX) {
-    rateLimitStore.set(ip, timestamps);
-    return true;
-  }
-  timestamps.push(now);
-  rateLimitStore.set(ip, timestamps);
-  return false;
-}
 
 export async function POST(request: NextRequest) {
   const apiKey = process.env.PRIVATE_RELAYER_API_KEY;
@@ -44,10 +30,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const clientIp =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
-  if (isRateLimited(clientIp)) {
+  const rl = await checkRateLimit({
+    bucket: "relay",
+    ip: getClientIp(request.headers),
+    limit: RATE_LIMIT_MAX,
+    windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+  });
+  if (rl.limited) {
     return NextResponse.json(
       {
         success: false,

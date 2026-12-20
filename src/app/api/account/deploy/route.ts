@@ -8,6 +8,7 @@ import {
 import { Client as SmartAccountClient } from "smart-account-kit-bindings";
 import { z } from "zod";
 import { STELLAR_CONFIG } from "@/lib/stellar-config";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const DeployBodySchema = z.object({
   ownerPublicKeyHex: z
@@ -20,23 +21,8 @@ const DeployBodySchema = z.object({
   credentialId: z.string().trim().min(1).max(256).optional(),
 });
 
-const DEPLOY_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const DEPLOY_WINDOW_SECONDS = 3600;
 const DEPLOY_MAX_PER_IP = 5;
-const deployRateStore = new Map<string, number[]>();
-
-function isDeployRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const timestamps = (deployRateStore.get(ip) ?? []).filter(
-    (ts) => now - ts < DEPLOY_WINDOW_MS
-  );
-  if (timestamps.length >= DEPLOY_MAX_PER_IP) {
-    deployRateStore.set(ip, timestamps);
-    return true;
-  }
-  timestamps.push(now);
-  deployRateStore.set(ip, timestamps);
-  return false;
-}
 
 function hexToBuffer(hex: string): Buffer {
   return Buffer.from(hex.replace(/^0x/i, ""), "hex");
@@ -66,9 +52,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const clientIp =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (isDeployRateLimited(clientIp)) {
+  const rl = await checkRateLimit({
+    bucket: "deploy",
+    ip: getClientIp(request.headers),
+    limit: DEPLOY_MAX_PER_IP,
+    windowSeconds: DEPLOY_WINDOW_SECONDS,
+  });
+  if (rl.limited) {
     return NextResponse.json(
       {
         success: false,
