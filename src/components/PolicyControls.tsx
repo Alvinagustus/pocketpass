@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Code2, ExternalLink, Loader2, ShieldCheck, Snowflake } from "lucide-react";
+import { Code2, ExternalLink, Loader2, ShieldCheck, Snowflake, Unlock } from "lucide-react";
 import { STELLAR_CONFIG, getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
 
 interface PolicyControlsProps {
@@ -15,6 +15,7 @@ interface PolicyControlsProps {
   auditSnapshot: Record<string, unknown>;
   canFreezeOnChain: boolean;
   onFreezeOnChain: () => void;
+  onUnfreezeOnChain: () => void;
 }
 
 export function PolicyControls({
@@ -28,6 +29,7 @@ export function PolicyControls({
   auditSnapshot,
   canFreezeOnChain,
   onFreezeOnChain,
+  onUnfreezeOnChain,
 }: PolicyControlsProps) {
   const [showAudit, setShowAudit] = useState(false);
 
@@ -79,22 +81,38 @@ export function PolicyControls({
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2.5">
-        <button
-          type="button"
-          disabled={!canFreezeOnChain || frozen || freezeBusy}
-          onClick={onFreezeOnChain}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {freezeBusy ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Snowflake className="h-4 w-4" />
-          )}
-          {frozen ? "Pass Frozen On-Chain" : "Freeze Pass (remove_context_rule)"}
-        </button>
-        {!canFreezeOnChain && !frozen && (
+        {frozen ? (
+          <button
+            type="button"
+            disabled={!canFreezeOnChain || freezeBusy}
+            onClick={onUnfreezeOnChain}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {freezeBusy ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Unlock className="h-4 w-4" />
+            )}
+            {freezeBusy ? "Re-adding Rule..." : "Unfreeze Pass (add_context_rule)"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!canFreezeOnChain || freezeBusy}
+            onClick={onFreezeOnChain}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {freezeBusy ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Snowflake className="h-4 w-4" />
+            )}
+            {freezeBusy ? "Revoking Rule..." : "Freeze Pass (remove_context_rule)"}
+          </button>
+        )}
+        {!canFreezeOnChain && (
           <span className="text-xs text-slate-500">
-            Select an active pass issued by your connected Owner Vault to revoke it on-chain.
+            Select a pass issued by your connected Owner Vault to freeze or unfreeze it on-chain.
           </span>
         )}
       </div>

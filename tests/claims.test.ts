@@ -90,6 +90,16 @@ describe("2-Step Claim Handshake state machine", () => {
     );
     expect(frozen.frozen).toBe(true);
     expect(frozen.freezeTxHash).toBe("b".repeat(64));
+
+    // Owner on-chain unfreeze re-adds context rule and clears frozen flag
+    const unfrozen = await resolveClaim(
+      created.id,
+      { action: "unfreeze", contextRuleId: 4, txHash: "c".repeat(64) },
+      t0 + 6000
+    );
+    expect(unfrozen.frozen).toBe(false);
+    expect(unfrozen.contextRuleId).toBe(4);
+    expect(unfrozen.txHash).toBe("c".repeat(64));
   });
 
   it("blocks Owner approval before recipient submits a passkey", async () => {

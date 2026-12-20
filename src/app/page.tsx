@@ -454,6 +454,73 @@ function CardStudioInner() {
     }
   }
 
+  async function handleUnfreezePassOnChain() {
+    if (!ownerVault || !selectedPass || !selectedPass.publicKey) return;
+    setFreezeBusy(true);
+    setNotice(null);
+    try {
+      const result = await executeOwnerAddRule({
+        vaultContractId: ownerVault.contractId,
+        ownerSecret: ownerVault.ownerSecret,
+        asset: selectedPass.asset ?? "XLM",
+        label: selectedPass.label,
+        dailyCap: selectedPass.dailyCapUsdc,
+        spenderSignerType: selectedPass.signerType ?? "ed25519",
+        spenderPublicKeyHex: selectedPass.publicKey,
+        spenderCredentialId: selectedPass.credentialId,
+      });
+      if (!result.success || !result.hash) {
+        triggerFeedback("rejected");
+        setNotice({ tone: "error", text: result.error ?? "Failed to unfreeze pass on-chain." });
+        return;
+      }
+
+      let ruleId = result.contextRuleId;
+      if (ruleId === undefined) {
+        const stateRes = await fetch(
+          `/api/account/state?contractId=${encodeURIComponent(ownerVault.contractId)}`,
+          { cache: "no-store" }
+        );
+        const stateData = (await stateRes.json()) as { contextRulesCount?: number };
+        ruleId = Math.max(1, (stateData.contextRulesCount ?? 2) - 1);
+      }
+
+      await fetch(`/api/claims/${encodeURIComponent(selectedPass.id)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "unfreeze",
+          contextRuleId: ruleId,
+          txHash: result.hash,
+        }),
+      });
+
+      triggerFeedback("approved");
+      appendLog({
+        status: "approved",
+        amountUsdc: selectedPass.dailyCapUsdc,
+        assetUnit: selectedPass.asset ?? "XLM",
+        destination: ownerVault.contractId,
+        detail: `Owner unfroze pass via add_context_rule #${ruleId} (${selectedPass.label}) on-chain.`,
+        txHash: result.hash,
+      });
+      setNotice({
+        tone: "info",
+        text: `Pass unfrozen on-chain as ContextRule #${ruleId}.`,
+      });
+      await loadClaims();
+      await loadLiveChainState();
+    } catch (err) {
+      triggerFeedback("rejected");
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Failed to unfreeze pass on-chain.",
+      });
+    } finally {
+      setFreezeBusy(false);
+    }
+  }
+
   async function handleSpenderSend(amount: number) {
     setNotice(null);
     if (!selectedPass || !selectedPass.vaultContractId || selectedPass.contextRuleId === undefined) {
@@ -548,8 +615,7 @@ function CardStudioInner() {
     ownerVault &&
       selectedPass &&
       selectedPass.vaultContractId === ownerVault.contractId &&
-      selectedPass.contextRuleId !== undefined &&
-      !selectedPass.frozen
+      selectedPass.contextRuleId !== undefined
   );
 
   const auditSnapshot = {
@@ -836,6 +902,7 @@ function CardStudioInner() {
               auditSnapshot={auditSnapshot}
               canFreezeOnChain={canFreezeSelected}
               onFreezeOnChain={handleFreezePassOnChain}
+              onUnfreezeOnChain={handleUnfreezePassOnChain}
             />
           ) : (
             <div className="space-y-4 rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">

@@ -82,6 +82,11 @@ export const ResolveClaimSchema = z.discriminatedUnion("action", [
     action: z.literal("freeze"),
     txHash: z.string().trim().min(16).max(128),
   }),
+  z.object({
+    action: z.literal("unfreeze"),
+    contextRuleId: z.number().int().nonnegative(),
+    txHash: z.string().trim().min(16).max(128),
+  }),
 ]);
 
 /**
@@ -302,6 +307,24 @@ export async function resolveClaim(
     };
     await writeRecord(frozenRecord);
     return frozenRecord;
+  }
+  if (parsed.action === "unfreeze") {
+    if (current.status !== "APPROVED") {
+      throw new ClaimError(
+        "INVALID_STATE",
+        "Only an approved pass can be unfrozen on-chain.",
+        409
+      );
+    }
+    const unfrozenRecord: ClaimRecord = {
+      ...current,
+      frozen: false,
+      contextRuleId: parsed.contextRuleId,
+      txHash: parsed.txHash,
+      freezeTxHash: undefined,
+    };
+    await writeRecord(unfrozenRecord);
+    return unfrozenRecord;
   }
   if (current.status === "APPROVED" || current.status === "REJECTED") {
     throw new ClaimError(
