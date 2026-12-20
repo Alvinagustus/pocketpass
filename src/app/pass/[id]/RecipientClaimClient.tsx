@@ -35,7 +35,17 @@ export default function RecipientClaimPage({
 
   const fetchClaim = useCallback(async () => {
     try {
-      const res = await fetch(`/api/claims/${encodeURIComponent(id)}`, { cache: "no-store" });
+      const claimToken =
+        typeof window !== "undefined"
+          ? localStorage.getItem(`pocketpass:claimtoken:${id}`) ?? ""
+          : "";
+      const headers: Record<string, string> = claimToken
+        ? { "x-claim-token": claimToken }
+        : {};
+      const res = await fetch(`/api/claims/${encodeURIComponent(id)}`, {
+        cache: "no-store",
+        headers,
+      });
       const data = (await res.json()) as { claim?: ClaimRecord; error?: string };
       if (!res.ok || !data.claim) {
         setError(data.error ?? "Invite link not found.");
@@ -75,10 +85,17 @@ export default function RecipientClaimPage({
           deviceLabel: deviceLabel.trim() || "Secondary Device",
         }),
       });
-      const data = (await res.json()) as { claim?: ClaimRecord; error?: string };
+      const data = (await res.json()) as {
+        claim?: ClaimRecord;
+        claimToken?: string;
+        error?: string;
+      };
       if (!res.ok || !data.claim) {
         setError(data.error ?? "Failed to submit claim.");
         return;
+      }
+      if (data.claimToken) {
+        localStorage.setItem(`pocketpass:claimtoken:${id}`, data.claimToken);
       }
       setClaim(data.claim);
     } catch {

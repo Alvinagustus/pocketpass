@@ -399,3 +399,86 @@ export async function executeSpenderTransfer(input: {
 
   return submitToSponsor(func, signedAuth);
 }
+
+/**
+ * Self-funds an Owner Vault from the Owner's own G... Testnet account using SDF Friendbot.
+ * Drains ZERO XLM from the app's sponsor account.
+ */
+export async function fundVaultFromOwnerFriendbot(input: {
+  ownerSecret: string;
+  vaultContractId: string;
+  amountXlm: number;
+}): Promise<{ success: boolean; hash?: string; error?: string }> {
+  const ownerKp = Keypair.fromSecret(input.ownerSecret);
+  const server = new rpc.Server(STELLAR_CONFIG.rpcUrl);
+
+  // Ensure the Owner's G... account exists & is funded via SDF Friendbot
+  let ownerAcct;
+  try {
+    ownerAcct = await server.getAccount(ownerKp.publicKey());
+  } catch {
+    const fbRes = await fetch("/api/faucet", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: ownerKp.publicKey() }),
+    });
+    if (!fbRes.ok) {
+      const fbErr = (await fbRes.json().catch(() => ({}))) as { error?: string };
+      return {
+        success: false,
+        error: fbErr.error ?? "Friendbot could not fund your Testnet wallet.",
+      };
+    }
+    ownerAcct = await server.getAccount(ownerKp.publicKey());
+  }
+
+  const amountStroops = BigInt(Math.round(input.amountXlm * 10_000_000));
+  const tx = new TransactionBuilder(
+    new Account(ownerKp.publicKey(), ownerAcct.sequenceNumber()),
+    {
+      fee: BASE_FEE,
+      networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+    }
+  )
+    .addOperation(
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(
+              STELLAR_CONFIG.contracts.nativeXlmSac
+            ).toScAddress(),
+            functionName: "transfer",
+            args: [
+              Address.fromString(ownerKp.publicKey()).toScVal(),
+              Address.fromString(input.vaultContractId).toScVal(),
+              nativeToScVal(amountStroops, { type: "i128" }),
+            ],
+          })
+        ),
+        auth: [],
+      })
+    )
+    .setTimeout(60)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    return { success: false, error: `Funding simulation failed: ${sim.error}` };
+  }
+  const prepared = rpc.assembleTransaction(tx, sim).build();
+  prepared.sign(ownerKp);
+  const sent = await server.sendTransaction(prepared);
+  if (sent.status !== "PENDING") {
+    return { success: false, error: `Unexpected funding status: ${sent.status}` };
+  }
+
+  for (let i = 0; i < 30; i++) {
+    const status = await server.getTransaction(sent.hash);
+    if (status.status === "SUCCESS") return { success: true, hash: sent.hash };
+    if (status.status === "FAILED") {
+      return { success: false, error: "Funding transaction failed on-chain." };
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return { success: false, error: "Funding transaction timed out." };
+}

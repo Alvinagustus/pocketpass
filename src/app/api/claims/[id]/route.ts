@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { ClaimError, getClaim, resolveClaim, submitClaim } from "@/lib/claims";
+import {
+  ClaimError,
+  getClaim,
+  resolveClaim,
+  sanitizeClaim,
+  submitClaim,
+  verifyAuthToken,
+} from "@/lib/claims";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(_request: NextRequest, context: RouteContext) {
+export async function GET(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
+  const ownerToken = request.headers.get("x-vault-token")?.trim() ?? "";
+  const claimToken = request.headers.get("x-claim-token")?.trim() ?? "";
+
   try {
     const claim = await getClaim(id);
     if (!claim) {
@@ -14,7 +24,12 @@ export async function GET(_request: NextRequest, context: RouteContext) {
         { status: 404 }
       );
     }
-    return NextResponse.json({ success: true, claim });
+    const isOwner = verifyAuthToken(ownerToken, claim.ownerTokenHash);
+    const isRecipient = verifyAuthToken(claimToken, claim.claimSecretHash);
+    return NextResponse.json({
+      success: true,
+      claim: sanitizeClaim(claim, isOwner || isRecipient),
+    });
   } catch (error) {
     return NextResponse.json(
       {
@@ -39,8 +54,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 
   try {
-    const claim = await submitClaim(id, body as Parameters<typeof submitClaim>[1]);
-    return NextResponse.json({ success: true, claim });
+    const { claim, claimToken } = await submitClaim(
+      id,
+      body as Parameters<typeof submitClaim>[1]
+    );
+    return NextResponse.json({
+      success: true,
+      claim: sanitizeClaim(claim, true),
+      claimToken,
+    });
   } catch (error) {
     if (error instanceof ClaimError) {
       return NextResponse.json(
@@ -66,6 +88,18 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
 export async function POST(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
+  const ownerToken = request.headers.get("x-vault-token")?.trim() ?? "";
+  if (ownerToken.length < 24) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "UNAUTHORIZED",
+        error: "Valid x-vault-token header is required.",
+      },
+      { status: 401 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -77,8 +111,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   try {
-    const claim = await resolveClaim(id, body as Parameters<typeof resolveClaim>[1]);
-    return NextResponse.json({ success: true, claim });
+    const claim = await resolveClaim(
+      id,
+      body as Parameters<typeof resolveClaim>[1],
+      Date.now(),
+      ownerToken
+    );
+    return NextResponse.json({ success: true, claim: sanitizeClaim(claim, true) });
   } catch (error) {
     if (error instanceof ClaimError) {
       return NextResponse.json(

@@ -26,6 +26,7 @@ import {
   executeOwnerAddRule,
   executeOwnerRemoveRule,
   executeSpenderTransfer,
+  fundVaultFromOwnerFriendbot,
 } from "@/lib/soroban-browser";
 import {
   STELLAR_CONFIG,
@@ -43,7 +44,15 @@ interface OwnerVault {
   ownerSecret: string;
   ownerPublicKey: string;
   ownerPublicKeyHex: string;
+  vaultToken: string;
   deployTxHash?: string;
+}
+
+function generateVaultToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 interface StoredSpenderKey {
@@ -94,6 +103,7 @@ function CardStudioInner() {
   const [tab, setTab] = useState<ActiveTab>("owner");
   const [ownerVault, setOwnerVault] = useState<OwnerVault | null>(null);
   const [deployingVault, setDeployingVault] = useState(false);
+  const [fundingVault, setFundingVault] = useState(false);
 
   const [claims, setClaims] = useState<ClaimRecord[]>([]);
   const [selectedPassId, setSelectedPassId] = useState<string | null>(null);
@@ -122,7 +132,14 @@ function CardStudioInner() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(OWNER_STORAGE_KEY);
-      if (saved) setOwnerVault(JSON.parse(saved) as OwnerVault);
+      if (saved) {
+        const parsed = JSON.parse(saved) as OwnerVault;
+        if (!parsed.vaultToken) {
+          parsed.vaultToken = generateVaultToken();
+          localStorage.setItem(OWNER_STORAGE_KEY, JSON.stringify(parsed));
+        }
+        setOwnerVault(parsed);
+      }
     } catch {
       // Ignore invalid local storage
     }
@@ -133,8 +150,18 @@ function CardStudioInner() {
   }, [searchParams]);
 
   const loadClaims = useCallback(async () => {
+    if (!ownerVault?.contractId || !ownerVault?.vaultToken) {
+      setClaims([]);
+      return;
+    }
     try {
-      const res = await fetch("/api/claims", { cache: "no-store" });
+      const res = await fetch(
+        `/api/claims?vault=${encodeURIComponent(ownerVault.contractId)}`,
+        {
+          cache: "no-store",
+          headers: { "x-vault-token": ownerVault.vaultToken },
+        }
+      );
       if (!res.ok) return;
       const data = (await res.json()) as { claims?: ClaimRecord[] };
       if (Array.isArray(data.claims)) {
@@ -143,7 +170,7 @@ function CardStudioInner() {
     } catch {
       // Ignore transient poll errors
     }
-  }, []);
+  }, [ownerVault]);
 
   useEffect(() => {
     loadClaims();
@@ -230,15 +257,12 @@ function CardStudioInner() {
         body: JSON.stringify({
           ownerPublicKeyHex,
           signerType: "ed25519",
-          initialFundXlm: 10,
         }),
       });
       const data = (await res.json()) as {
         success?: boolean;
         contractId?: string;
         deployTxHash?: string;
-        fundTxHash?: string | null;
-        initialFundXlm?: number;
         error?: string;
       };
       if (!res.ok || !data.success || !data.contractId) {
@@ -251,6 +275,7 @@ function CardStudioInner() {
         ownerSecret: kp.secret(),
         ownerPublicKey: kp.publicKey(),
         ownerPublicKeyHex,
+        vaultToken: generateVaultToken(),
         deployTxHash: data.deployTxHash,
       };
       localStorage.setItem(OWNER_STORAGE_KEY, JSON.stringify(vault));
@@ -258,15 +283,15 @@ function CardStudioInner() {
       appendLog({
         status: "approved",
         title: "Vault Created",
-        amountUsdc: data.initialFundXlm ?? 0,
+        amountUsdc: 0,
         assetUnit: "XLM",
         destination: vault.contractId,
-        detail: `Smart Account deployed on Stellar Testnet with ${data.initialFundXlm ?? 0} XLM.`,
+        detail: "Smart Account deployed on Stellar Testnet. Click Fund 10 XLM (Friendbot) to load balance.",
         txHash: data.deployTxHash,
       });
       setNotice({
         tone: "info",
-        text: `Owner Vault deployed on-chain (${vault.contractId.slice(0, 6)}...${vault.contractId.slice(-4)}) with ${data.initialFundXlm ?? 0} XLM.`,
+        text: `Owner Vault deployed (${vault.contractId.slice(0, 6)}...${vault.contractId.slice(-4)}). Use "Fund 10 XLM (Friendbot)" to fund it yourself.`,
       });
       await loadLiveChainState();
     } catch (err) {
@@ -276,6 +301,36 @@ function CardStudioInner() {
       });
     } finally {
       setDeployingVault(false);
+    }
+  }
+
+  async function handleFundVaultWithFriendbot() {
+    if (!ownerVault) return;
+    setFundingVault(true);
+    setNotice(null);
+    try {
+      const res = await fundVaultFromOwnerFriendbot({
+        ownerSecret: ownerVault.ownerSecret,
+        vaultContractId: ownerVault.contractId,
+        amountXlm: 10,
+      });
+      if (!res.success || !res.hash) {
+        setNotice({ tone: "error", text: res.error ?? "Friendbot funding failed." });
+        return;
+      }
+      appendLog({
+        status: "approved",
+        title: "Vault Funded · Friendbot",
+        amountUsdc: 10,
+        assetUnit: "XLM",
+        destination: ownerVault.contractId,
+        detail: "Funded from your own Stellar Testnet wallet (Friendbot).",
+        txHash: res.hash,
+      });
+      setNotice({ tone: "info", text: "Added 10 XLM from SDF Friendbot to your Vault." });
+      await loadLiveChainState();
+    } finally {
+      setFundingVault(false);
     }
   }
 
@@ -293,8 +348,12 @@ function CardStudioInner() {
     try {
       const res = await fetch("/api/claims", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-vault-token": ownerVault.vaultToken,
+        },
         body: JSON.stringify({
+          vaultContractId: ownerVault.contractId,
           label: trimmedLabel,
           asset: newPassAsset,
           dailyCapUsdc: newPassCap,
@@ -361,7 +420,10 @@ function CardStudioInner() {
 
       const burnRes = await fetch(`/api/claims/${encodeURIComponent(claim.id)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-vault-token": ownerVault.vaultToken,
+        },
         body: JSON.stringify({
           action: "approve",
           vaultContractId: ownerVault.contractId,
@@ -408,11 +470,15 @@ function CardStudioInner() {
   }
 
   async function handleRejectClaim(claim: ClaimRecord) {
+    if (!ownerVault) return;
     setBusyClaimId(claim.id);
     try {
       await fetch(`/api/claims/${encodeURIComponent(claim.id)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-vault-token": ownerVault.vaultToken,
+        },
         body: JSON.stringify({ action: "reject" }),
       });
       await loadClaims();
@@ -439,7 +505,10 @@ function CardStudioInner() {
 
       await fetch(`/api/claims/${encodeURIComponent(selectedPass.id)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-vault-token": ownerVault.vaultToken,
+        },
         body: JSON.stringify({ action: "freeze", txHash: res.hash }),
       });
 
@@ -497,7 +566,10 @@ function CardStudioInner() {
 
       await fetch(`/api/claims/${encodeURIComponent(selectedPass.id)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-vault-token": ownerVault.vaultToken,
+        },
         body: JSON.stringify({
           action: "unfreeze",
           contextRuleId: ruleId,
@@ -670,7 +742,7 @@ function CardStudioInner() {
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50"
             >
               {deployingVault ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
-              {deployingVault ? "Deploying Vault..." : "Create Owner Vault (10 XLM)"}
+              {deployingVault ? "Deploying Vault..." : "Create Owner Vault"}
             </button>
           ) : (
             <a
@@ -714,14 +786,23 @@ function CardStudioInner() {
               {copiedKey === "vault" ? "Copied Vault C..." : "Copy Vault Address"}
             </button>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={fundingVault}
+              onClick={handleFundVaultWithFriendbot}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {fundingVault ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+              {fundingVault ? "Funding..." : "Fund 10 XLM (Friendbot)"}
+            </button>
             <a
               href={STELLAR_CONFIG.circleFaucetUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-medium text-teal-700 underline hover:text-teal-900"
             >
-              Get Testnet USDC (Circle Faucet) <ExternalLink className="h-3 w-3" />
+              Get Testnet USDC <ExternalLink className="h-3 w-3" />
             </a>
             <button
               type="button"

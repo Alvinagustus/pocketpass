@@ -1,15 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import {
-  Account,
-  Address,
-  BASE_FEE,
   Keypair,
-  Operation,
   TransactionBuilder,
-  nativeToScVal,
   rpc,
-  xdr,
 } from "@stellar/stellar-sdk";
 import { Client as SmartAccountClient } from "smart-account-kit-bindings";
 import { z } from "zod";
@@ -24,8 +18,25 @@ const DeployBodySchema = z.object({
     .max(260),
   signerType: z.enum(["ed25519", "webauthn"]).default("ed25519"),
   credentialId: z.string().trim().min(1).max(256).optional(),
-  initialFundXlm: z.number().finite().min(0).max(20).default(10),
 });
+
+const DEPLOY_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const DEPLOY_MAX_PER_IP = 5;
+const deployRateStore = new Map<string, number[]>();
+
+function isDeployRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const timestamps = (deployRateStore.get(ip) ?? []).filter(
+    (ts) => now - ts < DEPLOY_WINDOW_MS
+  );
+  if (timestamps.length >= DEPLOY_MAX_PER_IP) {
+    deployRateStore.set(ip, timestamps);
+    return true;
+  }
+  timestamps.push(now);
+  deployRateStore.set(ip, timestamps);
+  return false;
+}
 
 function hexToBuffer(hex: string): Buffer {
   return Buffer.from(hex.replace(/^0x/i, ""), "hex");
@@ -49,9 +60,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: "TESTNET_DEMO_SPONSOR_SECRET is not configured on this server.",
+        error: "Deployment sponsor is not configured on this server.",
       },
       { status: 503 }
+    );
+  }
+
+  const clientIp =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  if (isDeployRateLimited(clientIp)) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "RATE_LIMITED",
+        error: "Too many vaults created from this IP. Please try again later.",
+      },
+      { status: 429 }
     );
   }
 
@@ -139,57 +163,13 @@ export async function POST(request: NextRequest) {
     }
     await waitForTx(server, deployHash);
 
-    // Optional initial Testnet XLM funding from Friendbot-backed sponsor for instant demo UX
-    let fundTxHash: string | null = null;
-    if (parsed.data.initialFundXlm > 0) {
-      const amountStroops = BigInt(Math.round(parsed.data.initialFundXlm * 10_000_000));
-      const acct = await server.getAccount(sponsorKp.publicKey());
-      const fundTx = new TransactionBuilder(
-        new Account(sponsorKp.publicKey(), acct.sequenceNumber()),
-        {
-          fee: BASE_FEE,
-          networkPassphrase: STELLAR_CONFIG.networkPassphrase,
-        }
-      )
-        .addOperation(
-          Operation.invokeHostFunction({
-            func: xdr.HostFunction.hostFunctionTypeInvokeContract(
-              new xdr.InvokeContractArgs({
-                contractAddress: Address.fromString(
-                  STELLAR_CONFIG.contracts.nativeXlmSac
-                ).toScAddress(),
-                functionName: "transfer",
-                args: [
-                  Address.fromString(sponsorKp.publicKey()).toScVal(),
-                  Address.fromString(contractId).toScVal(),
-                  nativeToScVal(amountStroops, { type: "i128" }),
-                ],
-              })
-            ),
-            auth: [],
-          })
-        )
-        .setTimeout(60)
-        .build();
-
-      const fundSim = await server.simulateTransaction(fundTx);
-      if (!rpc.Api.isSimulationError(fundSim)) {
-        const prepared = rpc.assembleTransaction(fundTx, fundSim).build();
-        prepared.sign(sponsorKp);
-        const sent = await server.sendTransaction(prepared);
-        if (sent.status === "PENDING") {
-          await waitForTx(server, sent.hash);
-          fundTxHash = sent.hash;
-        }
-      }
-    }
-
+    // Zero sponsor funding: users fund their own Vault via Friendbot or wallet transfer.
     return NextResponse.json({
       success: true,
       contractId,
       deployTxHash: deployHash,
-      fundTxHash,
-      initialFundXlm: fundTxHash ? parsed.data.initialFundXlm : 0,
+      fundTxHash: null,
+      initialFundXlm: 0,
     });
   } catch (error) {
     return NextResponse.json(

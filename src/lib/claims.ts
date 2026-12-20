@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { STELLAR_CONFIG, type AssetCode } from "./stellar-config";
 
@@ -20,6 +20,10 @@ export interface ClaimRecord {
   status: ClaimStatus;
   createdAt: number;
   expiresAt: number;
+  vaultContractId?: string;
+  // Internal auth hashes (never returned in API responses)
+  ownerTokenHash?: string;
+  claimSecretHash?: string;
   // Set in PENDING_APPROVAL (public data only, never private keys)
   signerType?: "webauthn" | "ed25519";
   publicKey?: string;
@@ -30,7 +34,6 @@ export interface ClaimRecord {
   submittedAt?: number;
   // Set when finalized/burned on-chain
   resolvedAt?: number;
-  vaultContractId?: string;
   contextRuleId?: number;
   txHash?: string;
   // Set when Owner executes real remove_context_rule on-chain
@@ -38,14 +41,25 @@ export interface ClaimRecord {
   freezeTxHash?: string;
 }
 
+export type PublicClaimRecord = Omit<
+  ClaimRecord,
+  "ownerTokenHash" | "claimSecretHash" | "sasCode" | "publicKey" | "credentialId"
+>;
+
+export type AuthorizedClaimRecord = Omit<
+  ClaimRecord,
+  "ownerTokenHash" | "claimSecretHash"
+>;
+
 export const CreateClaimSchema = z.object({
+  vaultContractId: z.string().trim().min(16, "vaultContractId is required.").max(64).optional(),
   label: z
     .string()
     .trim()
     .min(1, "Pass label is required.")
     .max(
       STELLAR_CONFIG.defaults.maxRuleNameLength,
-      `Pass label must be at most ${STELLAR_CONFIG.defaults.maxRuleNameLength} characters (on-chain ContextRule limit).`
+      `Pass label must be at most ${STELLAR_CONFIG.defaults.maxRuleNameLength} characters.`
     ),
   asset: z.enum(["XLM", "USDC"]).default("XLM"),
   dailyCapUsdc: z
@@ -89,10 +103,44 @@ export const ResolveClaimSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-/**
- * Derives a deterministic 4-digit SAS verification code from claimId || publicKey.
- * Uses SHA-256 mod 10000 and pads with leading zeros (e.g. "0482").
- */
+export function hashAuthToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function verifyAuthToken(token: string | null | undefined, expectedHash: string | undefined): boolean {
+  if (!token || !expectedHash) return false;
+  const actualBuf = Buffer.from(hashAuthToken(token), "hex");
+  const expectedBuf = Buffer.from(expectedHash, "hex");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(actualBuf, expectedBuf);
+}
+
+export function sanitizeClaim(
+  record: ClaimRecord,
+  includeSensitive: boolean
+): AuthorizedClaimRecord | PublicClaimRecord {
+  const {
+    ownerTokenHash: _o,
+    claimSecretHash: _c,
+    ...rest
+  } = record;
+  void _o;
+  void _c;
+  if (includeSensitive) {
+    return rest;
+  }
+  const {
+    sasCode: _s,
+    publicKey: _p,
+    credentialId: _cid,
+    ...publicRest
+  } = rest;
+  void _s;
+  void _p;
+  void _cid;
+  return publicRest;
+}
+
 export function deriveSasCode(claimId: string, publicKey: string): string {
   const digest = createHash("sha256")
     .update(`${claimId}||${publicKey}`)
@@ -124,10 +172,12 @@ export function materializeStatus(record: ClaimRecord, now = Date.now()): ClaimR
   return record;
 }
 
-// --- Storage layer: optional Upstash Redis REST, fallback to in-memory Map ---
+// --- Storage layer: Upstash Redis REST with per-vault Set index, fallback in-memory ---
 
 const memoryStore = new Map<string, ClaimRecord>();
+const memoryVaultIndex = new Map<string, Set<string>>();
 const REDIS_PREFIX = "pocketpass:claim:";
+const REDIS_VAULT_PREFIX = "pocketpass:vault:";
 
 function getRedisConfig(): { url: string; token: string } | null {
   const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
@@ -146,12 +196,10 @@ function hasUpstash(): boolean {
 
 async function upstashCommand(command: string[]): Promise<unknown> {
   const cfg = getRedisConfig()!;
-  const url = cfg.url;
-  const token = cfg.token;
-  const res = await fetch(url, {
+  const res = await fetch(cfg.url, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${cfg.token}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(command),
@@ -186,18 +234,33 @@ async function writeRecord(record: ClaimRecord): Promise<void> {
       "EX",
       String(ttlSeconds),
     ]);
+    if (record.vaultContractId) {
+      const idxKey = `${REDIS_VAULT_PREFIX}${record.vaultContractId}:claims`;
+      await upstashCommand(["SADD", idxKey, record.id]);
+      await upstashCommand(["EXPIRE", idxKey, String(7 * 24 * 60 * 60)]);
+    }
     return;
   }
   memoryStore.set(record.id, record);
+  if (record.vaultContractId) {
+    let set = memoryVaultIndex.get(record.vaultContractId);
+    if (!set) {
+      set = new Set<string>();
+      memoryVaultIndex.set(record.vaultContractId, set);
+    }
+    set.add(record.id);
+  }
 }
 
 export function clearMemoryClaimsForTest(): void {
   memoryStore.clear();
+  memoryVaultIndex.clear();
 }
 
 export async function createClaim(
   input: z.input<typeof CreateClaimSchema>,
-  now = Date.now()
+  now = Date.now(),
+  ownerToken?: string
 ): Promise<ClaimRecord> {
   const parsed = CreateClaimSchema.parse(input);
   const record: ClaimRecord = {
@@ -206,6 +269,8 @@ export async function createClaim(
     asset: parsed.asset,
     dailyCapUsdc: parsed.dailyCapUsdc,
     validUntilLedgersFromNow: parsed.validUntilLedgersFromNow,
+    vaultContractId: parsed.vaultContractId,
+    ownerTokenHash: ownerToken ? hashAuthToken(ownerToken) : undefined,
     status: "PENDING_CLAIM",
     createdAt: now,
     expiresAt: now + CLAIM_TTL_MS,
@@ -224,22 +289,31 @@ export async function getClaim(id: string, now = Date.now()): Promise<ClaimRecor
   return materialized;
 }
 
-export async function listClaims(now = Date.now()): Promise<ClaimRecord[]> {
+export async function listClaimsForVault(
+  vaultContractId: string,
+  ownerToken: string,
+  now = Date.now()
+): Promise<ClaimRecord[]> {
+  let ids: string[] = [];
   if (hasUpstash()) {
-    const keys = (await upstashCommand(["KEYS", `${REDIS_PREFIX}*`])) as string[] | null;
-    if (!keys || keys.length === 0) return [];
-    const records = await Promise.all(
-      keys.map(async (key) => {
-        const raw = await upstashCommand(["GET", key]);
-        return typeof raw === "string" ? materializeStatus(JSON.parse(raw) as ClaimRecord, now) : null;
-      })
-    );
-    return records
-      .filter((r): r is ClaimRecord => r !== null)
-      .sort((a, b) => b.createdAt - a.createdAt);
+    const members = (await upstashCommand([
+      "SMEMBERS",
+      `${REDIS_VAULT_PREFIX}${vaultContractId}:claims`,
+    ])) as string[] | null;
+    ids = members ?? [];
+  } else {
+    ids = Array.from(memoryVaultIndex.get(vaultContractId) ?? []);
   }
-  return Array.from(memoryStore.values())
-    .map((r) => materializeStatus(r, now))
+
+  if (ids.length === 0) return [];
+  const records = await Promise.all(ids.map((id) => getClaim(id, now)));
+  return records
+    .filter(
+      (r): r is ClaimRecord =>
+        r !== null &&
+        r.vaultContractId === vaultContractId &&
+        verifyAuthToken(ownerToken, r.ownerTokenHash)
+    )
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
@@ -247,7 +321,7 @@ export async function submitClaim(
   id: string,
   input: z.input<typeof SubmitClaimSchema>,
   now = Date.now()
-): Promise<ClaimRecord> {
+): Promise<{ claim: ClaimRecord; claimToken: string }> {
   const current = await getClaim(id, now);
   if (!current) {
     throw new ClaimError("NOT_FOUND", "Claim invite not found.", 404);
@@ -264,6 +338,7 @@ export async function submitClaim(
   }
 
   const parsed = SubmitClaimSchema.parse(input);
+  const claimToken = randomBytes(24).toString("base64url");
   const updated: ClaimRecord = {
     ...current,
     status: "PENDING_APPROVAL",
@@ -273,20 +348,29 @@ export async function submitClaim(
     deviceLabel: parsed.deviceLabel,
     sasCode: deriveSasCode(current.id, parsed.publicKey),
     keyFingerprint: deriveKeyFingerprint(parsed.publicKey),
+    claimSecretHash: hashAuthToken(claimToken),
     submittedAt: now,
   };
   await writeRecord(updated);
-  return updated;
+  return { claim: updated, claimToken };
 }
 
 export async function resolveClaim(
   id: string,
   input: z.input<typeof ResolveClaimSchema>,
-  now = Date.now()
+  now = Date.now(),
+  ownerToken?: string
 ): Promise<ClaimRecord> {
   const current = await getClaim(id, now);
   if (!current) {
     throw new ClaimError("NOT_FOUND", "Claim invite not found.", 404);
+  }
+  if (current.ownerTokenHash && !verifyAuthToken(ownerToken, current.ownerTokenHash)) {
+    throw new ClaimError(
+      "UNAUTHORIZED",
+      "Valid owner auth token is required to modify this pass.",
+      401
+    );
   }
   if (current.status === "EXPIRED") {
     throw new ClaimError("EXPIRED", "Claim invite has expired.", 410);
@@ -346,7 +430,7 @@ export async function resolveClaim(
       ...current,
       status: "APPROVED",
       resolvedAt: now,
-      vaultContractId: parsed.vaultContractId,
+      vaultContractId: parsed.vaultContractId ?? current.vaultContractId,
       contextRuleId: parsed.contextRuleId,
       txHash: parsed.txHash,
     };
@@ -365,7 +449,12 @@ export async function resolveClaim(
 
 export class ClaimError extends Error {
   constructor(
-    public readonly code: "NOT_FOUND" | "EXPIRED" | "INVALID_STATE" | "ALREADY_BURNED",
+    public readonly code:
+      | "NOT_FOUND"
+      | "EXPIRED"
+      | "INVALID_STATE"
+      | "ALREADY_BURNED"
+      | "UNAUTHORIZED",
     message: string,
     public readonly httpStatus: number
   ) {
