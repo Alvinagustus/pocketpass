@@ -343,6 +343,24 @@ function CardStudioInner() {
   const activeRuleId = selectedPass?.contextRuleId ?? 0;
   const activeAsset: AssetCode = selectedPass?.asset ?? "XLM";
 
+  useEffect(() => {
+    if (!activeContractId) {
+      setEntries([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`pocketpass:activity:${activeContractId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ActivityEntry[];
+        if (Array.isArray(parsed)) setEntries(parsed);
+      } else {
+        setEntries([]);
+      }
+    } catch {
+      setEntries([]);
+    }
+  }, [activeContractId]);
+
   const loadLiveChainState = useCallback(async () => {
     if (!activeContractId) return;
     setLoadingChain(true);
@@ -385,7 +403,22 @@ function CardStudioInner() {
       minute: "2-digit",
       second: "2-digit",
     });
-    setEntries((prev) => [{ ...entry, id: crypto.randomUUID(), timestamp }, ...prev]);
+    const nextEntry: ActivityEntry = { ...entry, id: crypto.randomUUID(), timestamp };
+    setEntries((prev) => {
+      const updated = [nextEntry, ...prev].slice(0, 50);
+      const storageContract = activeContractId || entry.destination;
+      if (storageContract && storageContract.startsWith("C")) {
+        try {
+          localStorage.setItem(
+            `pocketpass:activity:${storageContract}`,
+            JSON.stringify(updated)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+      return updated;
+    });
   }
 
   function copyText(text: string, tag: string) {
@@ -868,6 +901,50 @@ function CardStudioInner() {
   }
 
   const assetCfg = getAssetConfig(activeAsset);
+
+  const seenTx = new Set<string>();
+  const mergedEntries: ActivityEntry[] = [];
+  for (const e of entries) {
+    if (e.txHash) seenTx.add(e.txHash);
+    mergedEntries.push(e);
+  }
+  for (const p of visiblePasses) {
+    const dest = p.vaultContractId ?? activeContractId;
+    if (p.txHash && !seenTx.has(p.txHash)) {
+      seenTx.add(p.txHash);
+      mergedEntries.push({
+        id: `claim-approve-${p.id}`,
+        timestamp: p.resolvedAt
+          ? new Date(p.resolvedAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })
+          : "On-chain",
+        status: "approved",
+        title: `Pass Approved · ${p.label}`,
+        amountUsdc: p.dailyCapUsdc,
+        assetUnit: p.asset ?? "XLM",
+        destination: dest,
+        detail: `Daily limit ${p.dailyCapUsdc} ${p.asset ?? "XLM"}/day activated on-chain.`,
+        txHash: p.txHash,
+      });
+    }
+    if (p.freezeTxHash && !seenTx.has(p.freezeTxHash)) {
+      seenTx.add(p.freezeTxHash);
+      mergedEntries.push({
+        id: `claim-freeze-${p.id}`,
+        timestamp: "On-chain",
+        status: "rejected",
+        title: `Pass Frozen · ${p.label}`,
+        amountUsdc: p.dailyCapUsdc,
+        assetUnit: p.asset ?? "XLM",
+        destination: dest,
+        detail: "Spending paused on-chain. You can unfreeze it anytime.",
+        txHash: p.freezeTxHash,
+      });
+    }
+  }
   const contractShort = activeContractId
     ? `${activeContractId.slice(0, 6)}...${activeContractId.slice(-4)}`
     : "No Vault";
@@ -1225,7 +1302,7 @@ function CardStudioInner() {
               </section>
             </>
           )}
-          <ActivityLog entries={entries} />
+          <ActivityLog entries={mergedEntries} />
         </>
       )}
       <footer className="flex items-center justify-center gap-2 py-3 text-center text-xs font-medium text-slate-600">

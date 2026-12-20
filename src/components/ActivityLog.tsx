@@ -36,7 +36,7 @@ export function ActivityLog({ entries }: ActivityLogProps) {
     <section className="panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="section-title">Activity</h2>
-        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"><History size={15} /> This session</span>
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"><History size={15} /> Synced</span>
       </div>
       {entries.length === 0 ? (
         <p className="mt-3 text-sm text-slate-600">Payments and pass updates will appear here.</p>
