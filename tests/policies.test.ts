@@ -4,6 +4,7 @@ import {
   MAX_SIGNERS,
   buildDailySpendingLimitParams,
   decodePolicyError,
+  decodePolicyErrorFromEvents,
   isValidStellarDestination,
   stroopsToUsdc,
   usdcToStroops,
@@ -105,5 +106,33 @@ describe("SEP-7 web+stellar:pay URI parser", () => {
   it("rejects non-SEP-7 URIs or invalid addresses", () => {
     expect(() => parseSep7PayUri("https://example.com")).toThrow();
     expect(() => parseSep7PayUri("web+stellar:pay?destination=BAD")).toThrow();
+  });
+});
+
+describe("Nested Soroban diagnostic event decoding", () => {
+  it("extracts #3221 when outer RPC error is Error(Auth, InvalidAction)", () => {
+    const err = decodePolicyErrorFromEvents(
+      "HostError: Error(Auth, InvalidAction)",
+      ["policy enforce trapped: Error(Contract, #3221)"]
+    );
+    expect(err).not.toBeNull();
+    expect(err?.contractCode).toBe(3221);
+    expect(err?.contractErrorName).toBe("SpendingLimitExceeded");
+  });
+
+  it("extracts numeric 3221 code fallback from raw event text", () => {
+    const err = decodePolicyErrorFromEvents(
+      "HostError: Error(Auth, InvalidAction)",
+      ["SpendingLimit enforce failed with code 3221"]
+    );
+    expect(err?.contractCode).toBe(3221);
+  });
+
+  it("returns null when neither outer error nor events contain a contract code", () => {
+    expect(
+      decodePolicyErrorFromEvents("HostError: Error(Auth, InvalidAction)", [
+        "unrelated event",
+      ])
+    ).toBeNull();
   });
 });

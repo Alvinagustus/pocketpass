@@ -18,7 +18,8 @@ import { ActivityLog, type ActivityEntry } from "@/components/ActivityLog";
 import { decodePolicyError, isValidStellarDestination } from "@/lib/policies";
 import { parseSep7PayUri } from "@/lib/sep7";
 import { buildAuditSnapshot } from "@/lib/smart-account";
-import { STELLAR_CONFIG, getExplorerContractUrl } from "@/lib/stellar-config";
+import { STELLAR_CONFIG, getExplorerContractUrl, getExplorerTxUrl } from "@/lib/stellar-config";
+import testnetManifest from "../../deployments/testnet.json";
 import type { ClaimRecord } from "@/lib/claims";
 
 type ActiveTab = "owner" | "spender";
@@ -468,7 +469,65 @@ export default function CardStudioPage() {
         </div>
       </section>
 
-      <footer className="mt-10 border-t border-[#ddd9cf] pt-4 text-xs text-slate-500">
+
+      <section className="mt-8 rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Verified On-Chain Testnet Proof (Smart Account v0.8.0)
+          </h2>
+          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200">
+            Live TX hashes from deployments/testnet.json
+          </span>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+          {testnetManifest.demoSmartAccountId && (
+            <a
+              href={getExplorerContractUrl(testnetManifest.demoSmartAccountId)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#ddd9cf] bg-[#f5f4f0] px-3 py-1.5 font-mono text-slate-800 hover:bg-[#eceae3]"
+            >
+              Account {testnetManifest.demoSmartAccountId.slice(0, 6)}...{testnetManifest.demoSmartAccountId.slice(-4)}
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+          {testnetManifest.txHashes.deploy && (
+            <a
+              href={getExplorerTxUrl(testnetManifest.txHashes.deploy)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#ddd9cf] px-3 py-1.5 text-slate-700 hover:bg-slate-50"
+            >
+              Deploy TX <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+          {testnetManifest.txHashes.addSpendingLimitRule && (
+            <a
+              href={getExplorerTxUrl(testnetManifest.txHashes.addSpendingLimitRule)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#ddd9cf] px-3 py-1.5 text-slate-700 hover:bg-slate-50"
+            >
+              Add Rule TX <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+          {testnetManifest.txHashes.approvedSpend && (
+            <a
+              href={getExplorerTxUrl(testnetManifest.txHashes.approvedSpend)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 font-medium text-teal-900 hover:bg-teal-100"
+            >
+              Valid Spend TX (2 XLM) <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
+        <p className="mt-2.5 text-[11px] text-slate-500">
+          Note: Interactive spend buttons above simulate policy enforcement locally for instant demo feedback. The linked transactions above are real on-chain Testnet executions using Native XLM SAC (since Friendbot funds XLM rather than Circle Testnet USDC).
+        </p>
+      </section>
+
+      <footer className="mt-8 border-t border-[#ddd9cf] pt-4 text-xs text-slate-500">
         Honest boundary: PocketPass pays Stellar Testnet USDC (G... / C... and SEP-7 URIs) only, not Visa/Mastercard. Private keys never leave authenticators; relayer keys remain server-side in /api/relay.
       </footer>
     </main>

@@ -123,3 +123,25 @@ export function validatePassConfig(input: {
   }
   return { ok: errors.length === 0, errors };
 }
+
+/**
+ * Extracts a policy/contract error when Soroban RPC wraps the outer error as
+ * "HostError: Error(Auth, InvalidAction)" by inspecting diagnostic event text.
+ */
+export function decodePolicyErrorFromEvents(
+  outerError: string,
+  diagnosticEvents: ReadonlyArray<string> = []
+): DecodedPolicyError | null {
+  const direct = decodePolicyError(outerError);
+  if (direct) return direct;
+
+  for (const raw of diagnosticEvents) {
+    const found = decodePolicyError(raw);
+    if (found) return found;
+    const match = raw.match(/#?(322[0-7])\b/);
+    if (match) {
+      return decodePolicyError(Number(match[1]));
+    }
+  }
+  return null;
+}
