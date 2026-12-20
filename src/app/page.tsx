@@ -130,6 +130,20 @@ function readSpenderKey(claimId: string): StoredSpenderKey | null {
   }
 }
 
+function listLocalClaimTokens(): Array<{ id: string; token: string }> {
+  if (typeof window === "undefined") return [];
+  const prefix = "pocketpass:claimtoken:";
+  const results: Array<{ id: string; token: string }> = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith(prefix)) {
+      const token = localStorage.getItem(key);
+      if (token) results.push({ id: key.slice(prefix.length), token });
+    }
+  }
+  return results;
+}
+
 function CardStudioInner() {
   const searchParams = useSearchParams();
   const [tab, setTab] = useState<ActiveTab>("owner");
@@ -182,26 +196,52 @@ function CardStudioInner() {
   }, [searchParams]);
 
   const loadClaims = useCallback(async () => {
-    if (!ownerVault?.contractId || !ownerVault?.vaultToken) {
-      setClaims([]);
-      return;
-    }
-    try {
-      const res = await fetch(
-        `/api/claims?vault=${encodeURIComponent(ownerVault.contractId)}`,
-        {
-          cache: "no-store",
-          headers: { "x-vault-token": ownerVault.vaultToken },
+    const merged = new Map<string, ClaimRecord>();
+
+    // 1. Owner passes (authenticated by x-vault-token)
+    if (ownerVault?.contractId && ownerVault?.vaultToken) {
+      try {
+        const res = await fetch(
+          `/api/claims?vault=${encodeURIComponent(ownerVault.contractId)}`,
+          {
+            cache: "no-store",
+            headers: { "x-vault-token": ownerVault.vaultToken },
+          }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { claims?: ClaimRecord[] };
+          if (Array.isArray(data.claims)) {
+            for (const c of data.claims) merged.set(c.id, c);
+          }
         }
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as { claims?: ClaimRecord[] };
-      if (Array.isArray(data.claims)) {
-        setClaims(data.claims);
+      } catch {
+        // Ignore transient poll errors
       }
-    } catch {
-      // Ignore transient poll errors
     }
+
+    // 2. Spender passes claimed on THIS device (authenticated by per-claim x-claim-token)
+    const localTokens = listLocalClaimTokens();
+    if (localTokens.length > 0) {
+      await Promise.all(
+        localTokens.map(async ({ id, token }) => {
+          if (merged.has(id)) return;
+          try {
+            const res = await fetch(`/api/claims/${encodeURIComponent(id)}`, {
+              cache: "no-store",
+              headers: { "x-claim-token": token },
+            });
+            if (!res.ok) return;
+            const data = (await res.json()) as { claim?: ClaimRecord };
+            if (data.claim) merged.set(data.claim.id, data.claim);
+          } catch {
+            // Ignore transient poll errors
+          }
+        })
+      );
+    }
+
+    const combined = Array.from(merged.values()).sort((a, b) => b.createdAt - a.createdAt);
+    setClaims(combined);
   }, [ownerVault]);
 
   useEffect(() => {
@@ -1065,7 +1105,7 @@ function CardStudioInner() {
           ) : (
             <div className="space-y-4 rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
               <div className="flex items-center gap-2 text-xs font-semibold text-teal-800 uppercase">
-                <Sparkles className="h-3.5 w-3.5" /> Browser-Signed Gasless Spend ({activeAsset})
+                <Sparkles className="h-3.5 w-3.5" /> Passkey Gasless Spend ({activeAsset})
               </div>
               {!selectedPass ? (
                 <p className="text-sm text-slate-600">
