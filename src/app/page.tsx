@@ -861,16 +861,18 @@ function CardStudioInner() {
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setNewPassOpen((v) => !v);
-              setLatestInvite(null);
-            }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#111318] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" /> New Pass Invite
-          </button>
+          {ownerVault && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewPassOpen((v) => !v);
+                setLatestInvite(null);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#111318] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+            >
+              <Plus className="h-4 w-4" /> New Pass Invite
+            </button>
+          )}
         </div>
       </header>
 
