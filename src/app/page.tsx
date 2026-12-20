@@ -242,7 +242,7 @@ function SpenderEmpty() {
 function CardStudioInner() {
   const searchParams = useSearchParams();
   const [tab, setTab] = useState<ActiveTab>("owner");
-  const [showHome, setShowHome] = useState(false);
+  const [showHome, setShowHome] = useState(true);
   const [ownerVault, setOwnerVault] = useState<OwnerVault | null>(null);
   const [deployingVault, setDeployingVault] = useState(false);
   const [fundingVault, setFundingVault] = useState(false);
@@ -289,8 +289,14 @@ function CardStudioInner() {
     }
     const qTab = searchParams.get("tab");
     const qPass = searchParams.get("pass");
-    if (qTab === "spender") setTab("spender");
-    if (qPass) setSelectedPassId(qPass);
+    if (qTab === "spender") {
+      setTab("spender");
+      setShowHome(false);
+    }
+    if (qPass) {
+      setSelectedPassId(qPass);
+      setShowHome(false);
+    }
   }, [searchParams]);
 
   const loadClaims = useCallback(async () => {
