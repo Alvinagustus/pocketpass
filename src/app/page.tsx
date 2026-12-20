@@ -5,21 +5,32 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Keypair } from "@stellar/stellar-sdk";
 import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
   Copy,
+  CreditCard,
   ExternalLink,
+  Fingerprint,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
   Send,
-  Shield,
   ShieldAlert,
-  Sparkles,
+  ShieldCheck,
+  Snowflake,
   Wallet,
+  X,
+  Zap,
 } from "lucide-react";
-import { TactileCard } from "@/components/TactileCard";
+import { PassPreview, PocketPassBrand, TactileCard } from "@/components/TactileCard";
 import { ApprovalBanner } from "@/components/ApprovalBanner";
 import { PolicyControls } from "@/components/PolicyControls";
-import { ActivityLog, type ActivityEntry } from "@/components/ActivityLog";
+import { ActivityLog, displayError, type ActivityEntry } from "@/components/ActivityLog";
 import { isValidStellarDestination } from "@/lib/policies";
 import { parseSep7PayUri } from "@/lib/sep7";
 import {
@@ -142,6 +153,72 @@ function listLocalClaimTokens(): Array<{ id: string; token: string }> {
     }
   }
   return results;
+}
+
+const steps = [
+  { icon: Fingerprint, title: "Create a passkey vault", detail: "Secure your vault with your device’s screen lock." },
+  { icon: Link2, title: "Share a 2-step pass link", detail: "Set a daily limit, then verify the recipient’s code." },
+  { icon: Zap, title: "Spend gasless", detail: "They pay no network fees. You can freeze the pass anytime." },
+];
+
+function HowItWorks() {
+  return (
+    <section aria-labelledby="how-it-works">
+      <h2 id="how-it-works" className="eyebrow mb-4 text-slate-600">How it works</h2>
+      <ol className="panel grid gap-5 md:grid-cols-3 md:gap-8 lg:gap-12 lg:p-8">
+        {steps.map(({ icon: Icon, title, detail }, index) => (
+          <li key={title} className="relative flex gap-4 md:flex-col lg:flex-row">
+            <span className="icon-tile"><Icon /></span>
+            <div>
+              <h3 className="font-bold tracking-tight">{title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{detail}</p>
+            </div>
+            {index < steps.length - 1 && <ChevronRight className="absolute top-1/2 -right-6 hidden size-4 -translate-y-1/2 text-slate-400 md:block lg:-right-8" />}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Welcome({ deploying, onCreate }: { deploying: boolean; onCreate: () => void }) {
+  return (
+    <>
+      <section className="welcome">
+        <div>
+          <p className="eyebrow flex items-center gap-2 text-brand max-md:justify-center">
+            <ShieldCheck size={18} /> Non-custodial spending
+          </p>
+          <h1 className="welcome-title">Share a pass.<br /><span className="text-brand">Keep control.</span></h1>
+          <p className="max-w-[27rem] text-base leading-relaxed text-slate-600 max-md:mx-auto lg:text-lg">
+            Let someone spend XLM or USDC from your vault. You set the daily limit and can freeze their pass anytime.
+          </p>
+          <button type="button" disabled={deploying} onClick={onCreate} className="action primary group mt-6 min-h-14 gap-3 px-6 text-base sm:mt-8">
+            {deploying ? <Loader2 className="animate-spin" /> : <Fingerprint className="size-5" />}
+            {deploying ? "Creating vault..." : "Create Owner Vault"}
+            <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
+          </button>
+        </div>
+        <PassPreview />
+      </section>
+      <HowItWorks />
+    </>
+  );
+}
+
+function SpenderEmpty() {
+  return (
+    <section className="welcome">
+      <div>
+        <p className="eyebrow flex items-center gap-2 text-brand max-md:justify-center"><Wallet size={18} /> Spender View</p>
+        <h1 className="welcome-title">Have a link?<br /><span className="text-brand">Claim a pass.</span></h1>
+        <p className="max-w-[27rem] text-base leading-relaxed text-slate-600 max-md:mx-auto lg:text-lg">
+          Open the invite link on this device and compare the four-digit code with the owner. Passes claimed here appear after approval.
+        </p>
+      </div>
+      <PassPreview />
+    </section>
+  );
 }
 
 function CardStudioInner() {
@@ -796,8 +873,6 @@ function CardStudioInner() {
     : "No Vault";
   const dailyCap = selectedPass?.dailyCapUsdc ?? liveChain?.spendingLimit ?? 0;
   const spentOnChain = liveChain?.spent ?? 0;
-  const vaultBalance =
-    activeAsset === "USDC" ? (liveChain?.balanceUsdc ?? 0) : (liveChain?.balanceXlm ?? 0);
   const overLimitAmount = Number(((dailyCap || 1) + 1).toFixed(2));
   const selectedSpenderKey = selectedPass ? readSpenderKey(selectedPass.id) : null;
   const canFreezeSelected = Boolean(
@@ -824,431 +899,345 @@ function CardStudioInner() {
     authDigestScheme: "protocol-27-preimage-v1",
   };
 
-  return (
-    <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 sm:px-6 lg:py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#ddd9cf] pb-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#111318] text-white">
-            <Shield className="h-5 w-5 text-teal-400" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">PocketPass</h1>
-            <p className="text-xs text-slate-600">
-              Non-custodial XLM &amp; USDC spending passes on Stellar Testnet (OZ v0.8.0)
-            </p>
-          </div>
-        </div>
+  const isOwner = tab === "owner";
+  const vaultState = liveChain?.contractId === activeContractId ? liveChain : null;
+  const passState = vaultState?.ruleId === activeRuleId ? vaultState : null;
+  const frozen = Boolean(selectedPass?.frozen || (passState && !passState.ruleActive));
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {!ownerVault ? (
-            <button
-              type="button"
-              disabled={deployingVault}
-              onClick={handleDeployOwnerVault}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50"
-            >
-              {deployingVault ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
-              {deployingVault ? "Deploying Vault..." : "Create Owner Vault"}
-            </button>
-          ) : (
-            <a
-              href={getExplorerContractUrl(ownerVault.contractId)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-xl border border-[#ddd9cf] bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-            >
-              Vault {ownerVault.contractId.slice(0, 6)}...{ownerVault.contractId.slice(-4)}{" "}
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          )}
-          {ownerVault && (
-            <button
-              type="button"
-              onClick={() => {
-                setNewPassOpen((v) => !v);
-                setLatestInvite(null);
-              }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#111318] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
-            >
-              <Plus className="h-4 w-4" /> New Pass Invite
-            </button>
-          )}
-        </div>
+  return (
+    <main className="studio">
+      <header className="studio-header">
+        <PocketPassBrand />
+        <nav aria-label="Pass view" className="switcher max-md:col-span-full max-md:row-start-2">
+          <button type="button" onClick={() => setTab("owner")} aria-pressed={isOwner}>
+            <CreditCard /> Owner Card Studio
+          </button>
+          <button type="button" onClick={() => setTab("spender")} aria-pressed={!isOwner}>
+            <Wallet /> Spender View
+            {spenderPasses.length > 0 && <span className="font-mono">({spenderPasses.length})</span>}
+          </button>
+        </nav>
+        <span className="badge justify-self-end border border-line bg-white/60 text-slate-700">
+          <span className="size-2 rounded-full bg-brand" /> Stellar Testnet
+        </span>
       </header>
 
-      {ownerVault && (
-        <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#ddd9cf] bg-white px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="font-semibold text-slate-800">
-              XLM: <span className="font-mono">{liveChain?.balanceXlm ?? 0}</span>
-            </span>
-            <span className="font-semibold text-slate-800">
-              USDC: <span className="font-mono">{liveChain?.balanceUsdc ?? 0}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => copyText(ownerVault.contractId, "vault")}
-              className="inline-flex cursor-pointer items-center gap-1 text-slate-600 hover:text-slate-900"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              {copiedKey === "vault" ? "Copied Vault C..." : "Copy Vault Address"}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={fundingVault}
-              onClick={handleFundVaultWithFriendbot}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-            >
-              {fundingVault ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-              {fundingVault ? "Funding..." : "Fund 10 XLM (Friendbot)"}
-            </button>
-            <a
-              href={STELLAR_CONFIG.circleFaucetUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-teal-700 underline hover:text-teal-900"
-            >
-              Get Testnet USDC <ExternalLink className="h-3 w-3" />
-            </a>
-            <button
-              type="button"
-              onClick={loadLiveChainState}
-              disabled={loadingChain}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#ddd9cf] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3 w-3 ${loadingChain ? "animate-spin" : ""}`} /> Sync
-            </button>
-          </div>
-        </section>
-      )}
-
-      {notice && (
-        <div
-          className={`mt-4 rounded-xl border px-4 py-3 text-xs font-medium ${
-            notice.tone === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-teal-200 bg-teal-50 text-teal-900"
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
-
-      {newPassOpen && (
-        <section className="mt-5 rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="grid flex-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="text-xs font-medium text-slate-600">Asset</label>
-                <div className="mt-1 inline-flex w-full rounded-xl border border-[#ddd9cf] bg-[#f5f4f0] p-1">
-                  {(["XLM", "USDC"] as const).map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setNewPassAsset(code)}
-                      className={`flex-1 cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition ${
-                        newPassAsset === code ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-                      }`}
-                    >
-                      {code}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-600">
-                  Pass label ({newPassLabel.length}/{STELLAR_CONFIG.defaults.maxRuleNameLength})
-                </label>
-                <input
-                  value={newPassLabel}
-                  maxLength={STELLAR_CONFIG.defaults.maxRuleNameLength}
-                  onChange={(e) => setNewPassLabel(e.target.value)}
-                  placeholder="Travel Phone"
-                  className="mt-1 w-full rounded-xl border border-[#ddd9cf] px-3 py-2 text-sm outline-none focus:border-teal-700"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-600">
-                  Daily cap ({newPassAsset})
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min={STELLAR_CONFIG.defaults.minPassCapUsdc}
-                  max={STELLAR_CONFIG.defaults.maxPassCapUsdc}
-                  value={newPassCap}
-                  onChange={(e) => setNewPassCap(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-[#ddd9cf] px-3 py-2 font-mono text-sm outline-none focus:border-teal-700"
-                />
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleCreateInvite}
-              className="cursor-pointer rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
-            >
-              Generate 2-Step Link
-            </button>
-          </div>
-
-          {latestInvite && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 p-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-teal-900">
-                  Zero-trust invite ready (15 min TTL, stored in Upstash Redis)
-                </p>
-                <p className="truncate font-mono text-xs text-teal-800">{latestInvite.url}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => copyText(latestInvite.url, "invite")}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100"
-                >
-                  <Copy className="h-3.5 w-3.5" /> {copiedKey === "invite" ? "Copied" : "Copy"}
-                </button>
-                <Link
-                  href={`/pass/${latestInvite.id}`}
-                  className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
-                >
-                  Open Claim Page
-                </Link>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      <div className="mt-6">
+      {isOwner && ownerVault && (
         <ApprovalBanner
-          claims={claims}
+          claims={claims.filter((c) => c.vaultContractId === ownerVault.contractId)}
           busyId={busyClaimId}
           onApprove={handleApproveClaimOnChain}
           onReject={handleRejectClaim}
         />
-      </div>
+      )}
 
-      <div className="mt-6 inline-flex rounded-xl border border-[#ddd9cf] bg-[#eceae3] p-1">
-        <button
-          type="button"
-          onClick={() => setTab("owner")}
-          className={`cursor-pointer rounded-lg px-4 py-1.5 text-sm font-semibold transition ${
-            tab === "owner" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+      {notice && (
+        <div
+          role={notice.tone === "error" ? "alert" : "status"}
+          className={`flex items-start gap-2.5 rounded-2xl border p-4 text-sm leading-relaxed font-medium ${
+            notice.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-900" : "border-teal-200 bg-teal-50 text-teal-950"
           }`}
         >
-          Owner Card Studio
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("spender")}
-          className={`cursor-pointer rounded-lg px-4 py-1.5 text-sm font-semibold transition ${
-            tab === "spender" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-          }`}
-        >
-          Spender View ({spenderPasses.length})
-        </button>
-      </div>
-
-      {visiblePasses.length > 0 && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          {visiblePasses.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setSelectedPassId(p.id)}
-              className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition ${
-                selectedPass?.id === p.id
-                  ? "border-teal-700 bg-teal-700 text-white"
-                  : "border-[#ddd9cf] bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              {p.label} · {p.dailyCapUsdc} {p.asset ?? "XLM"} {p.frozen ? "(Frozen)" : ""}
-            </button>
-          ))}
+          {notice.tone === "error" ? <CircleAlert size={20} /> : <CircleCheck size={20} />}
+          {notice.tone === "error" ? displayError(notice.text) : notice.text}
         </div>
       )}
 
-      <section className="mt-5 grid gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-6">
-          <TactileCard
-            label={selectedPass?.label ?? "PocketPass Vault"}
-            holderRole={
-              selectedPass
-                ? `Rule #${selectedPass.contextRuleId ?? "?"} · Vault: ${vaultBalance} ${activeAsset}`
-                : ownerVault
-                  ? `Owner Vault: ${vaultBalance} ${activeAsset}`
-                  : "Create vault to start"
-            }
-            spentUsdc={spentOnChain}
-            dailyCapUsdc={dailyCap || 1}
-            assetUnit={activeAsset}
-            frozen={Boolean(selectedPass?.frozen || (selectedPass && liveChain && !liveChain.ruleActive))}
-            expiryLabel={liveChain ? `L#${liveChain.latestLedger}` : "Testnet"}
-            contractShort={contractShort}
-            feedback={feedback}
-          />
+      {isOwner && !ownerVault && <Welcome deploying={deployingVault} onCreate={handleDeployOwnerVault} />}
+      {!isOwner && !selectedPass && <SpenderEmpty />}
 
-          {tab === "owner" ? (
-            <PolicyControls
-              asset={activeAsset}
-              dailyCap={dailyCap}
-              ruleId={selectedPass?.contextRuleId ?? null}
-              ruleActive={selectedPass ? Boolean(liveChain?.ruleActive && !selectedPass.frozen) : true}
-              frozen={Boolean(selectedPass?.frozen)}
-              freezeBusy={freezeBusy}
-              freezeTxHash={selectedPass?.freezeTxHash}
-              auditSnapshot={auditSnapshot}
-              canFreezeOnChain={canFreezeSelected}
-              onFreezeOnChain={handleFreezePassOnChain}
-              onUnfreezeOnChain={handleUnfreezePassOnChain}
-            />
-          ) : (
-            <div className="space-y-4 rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
-              <div className="flex items-center gap-2 text-xs font-semibold text-teal-800 uppercase">
-                <Sparkles className="h-3.5 w-3.5" /> Passkey Gasless Spend ({activeAsset})
-              </div>
-              {!selectedPass ? (
-                <p className="text-sm text-slate-600">
-                  No approved passes yet. Create an invite, claim it on <code className="font-mono">/pass/[id]</code>, and approve it on-chain from Owner Card Studio.
-                </p>
+      {activeContractId && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div>
+              <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{isOwner ? "Owner Vault" : "My passes"}</h1>
+              {isOwner && ownerVault ? (
+                <div className="flex flex-wrap items-center gap-x-4">
+                  <a href={getExplorerContractUrl(ownerVault.contractId)} target="_blank" rel="noreferrer" className="text-link font-mono text-slate-600">
+                    {contractShort} <ExternalLink size={14} />
+                  </a>
+                  <button type="button" onClick={() => copyText(ownerVault.contractId, "vault")} className="text-link">
+                    {copiedKey === "vault" ? <Check size={15} /> : <Copy size={15} />}
+                    {copiedKey === "vault" ? "Copied" : "Copy vault address"}
+                  </button>
+                </div>
               ) : (
-                <>
-                  <p className="text-xs text-slate-600">
-                    {selectedSpenderKey?.signerType === "webauthn"
-                      ? `Hardware Passkey linked (${selectedSpenderKey.deviceLabel ?? "Device"}). Every payment asks for biometric verification with 0 XLM spender gas.`
-                      : selectedSpenderKey?.signerType === "ed25519"
-                        ? `Fallback Ed25519 key loaded (${selectedSpenderKey.deviceLabel ?? "Device"}). Every transfer is signed inside your browser with 0 XLM spender gas.`
-                        : "This browser does not hold the Passkey or signing key for this pass. Open /pass/[id] here to claim one."}
-                  </p>
-                  <div className="flex flex-wrap gap-2.5">
-                    <button
-                      type="button"
-                      disabled={spendBusy}
-                      onClick={() => handleSpenderSend(overLimitAmount)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-800 disabled:opacity-50"
-                    >
-                      {spendBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4" />}
-                      Try {overLimitAmount} {activeAsset} (Over-limit)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={spendBusy}
-                      onClick={() => handleSpenderSend(Math.min(0.5, dailyCap || 0.5))}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50"
-                    >
-                      {spendBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                      Send {Math.min(0.5, dailyCap || 0.5)} {activeAsset}
-                    </button>
-                  </div>
-
-                  <div className="space-y-2 border-t border-[#eceae3] pt-3">
-                    <label className="text-xs font-medium text-slate-600">SEP-7 pay URI (optional)</label>
-                    <div className="flex gap-2">
-                      <input
-                        value={sep7Input}
-                        onChange={(e) => setSep7Input(e.target.value)}
-                        placeholder="web+stellar:pay?destination=G...&amount=0.5"
-                        className="flex-1 rounded-xl border border-[#ddd9cf] px-3 py-2 font-mono text-xs outline-none focus:border-teal-700"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleApplySep7}
-                        className="cursor-pointer rounded-xl border border-[#ddd9cf] px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        Parse
-                      </button>
-                    </div>
-                    <label className="block text-xs font-medium text-slate-600">
-                      Recipient address (G... or C...)
-                    </label>
-                    <input
-                      value={destination}
-                      onChange={(e) => setDestination(e.target.value)}
-                      placeholder="Enter Stellar G... or C... destination"
-                      className="w-full rounded-xl border border-[#ddd9cf] px-3 py-2 font-mono text-xs outline-none focus:border-teal-700"
-                    />
-                    <div className="flex gap-2">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min="0.01"
-                        value={amountInput}
-                        onChange={(e) => setAmountInput(e.target.value)}
-                        className="w-32 rounded-xl border border-[#ddd9cf] px-3 py-2 font-mono text-sm outline-none focus:border-teal-700"
-                      />
-                      <button
-                        type="button"
-                        disabled={spendBusy}
-                        onClick={() => handleSpenderSend(Number(amountInput))}
-                        className="flex-1 cursor-pointer rounded-xl bg-[#111318] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-                      >
-                        Send Custom {activeAsset}
-                      </button>
-                    </div>
-                  </div>
-                </>
+                <p className="mt-2 text-sm text-slate-600">Claimed on this device</p>
               )}
             </div>
-          )}
-        </div>
-
-        <div className="space-y-5 lg:col-span-6">
-          <div className="rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
-            <h3 className="text-sm font-semibold text-slate-900">Live On-Chain Ledger State</h3>
-            {chainError ? (
-              <p className="mt-2 text-xs font-medium text-rose-700">{chainError}</p>
-            ) : (
-              <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-                <div className="rounded-xl bg-[#f5f4f0] p-3">
-                  <dt className="text-slate-500">XLM Balance</dt>
-                  <dd className="mt-1 font-mono text-sm font-bold text-slate-900">
-                    {liveChain?.balanceXlm ?? 0} XLM
-                  </dd>
-                </div>
-                <div className="rounded-xl bg-[#f5f4f0] p-3">
-                  <dt className="text-slate-500">USDC Balance</dt>
-                  <dd className="mt-1 font-mono text-sm font-bold text-slate-900">
-                    {liveChain?.balanceUsdc ?? 0} USDC
-                  </dd>
-                </div>
-                <div className="rounded-xl bg-[#f5f4f0] p-3">
-                  <dt className="text-slate-500">Spent / Cap</dt>
-                  <dd className="mt-1 font-mono text-sm font-bold text-slate-900">
-                    {spentOnChain} / {dailyCap} {activeAsset}
-                  </dd>
-                </div>
-              </dl>
-            )}
-            {selectedPass?.txHash && (
-              <a
-                href={getExplorerTxUrl(selectedPass.txHash)}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-teal-700 underline hover:text-teal-900"
+            {isOwner && ownerVault && (
+              <button
+                type="button"
+                aria-expanded={newPassOpen}
+                onClick={() => {
+                  setNewPassOpen((v) => !v);
+                  setLatestInvite(null);
+                }}
+                className="action primary max-sm:w-full"
               >
-                View approval transaction <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+                {newPassOpen ? <X /> : <Plus />} {newPassOpen ? "Close invite" : "New Pass Invite"}
+              </button>
             )}
           </div>
 
+          {isOwner && ownerVault && newPassOpen && (
+            <section className="panel space-y-5">
+              <div>
+                <h2 className="section-title">New pass invite</h2>
+                <p className="mt-1 text-sm text-slate-600">Share the link, then check the recipient’s code here before approving.</p>
+              </div>
+              <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.2fr_1fr_auto]">
+                <div>
+                  <p id="asset-label" className="form-label">Asset</p>
+                  <div className="switcher" role="group" aria-labelledby="asset-label">
+                    {(["XLM", "USDC"] as const).map((code) => (
+                      <button type="button" key={code} aria-pressed={newPassAsset === code} onClick={() => setNewPassAsset(code)}>
+                        {code}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="form-label" htmlFor="pass-label">
+                    Pass label <span className="font-mono text-xs text-slate-600">{newPassLabel.length}/{STELLAR_CONFIG.defaults.maxRuleNameLength}</span>
+                  </label>
+                  <input
+                    id="pass-label"
+                    value={newPassLabel}
+                    maxLength={STELLAR_CONFIG.defaults.maxRuleNameLength}
+                    onChange={(e) => setNewPassLabel(e.target.value)}
+                    placeholder="Travel Phone"
+                    className="control"
+                  />
+                </div>
+                <div>
+                  <label className="form-label" htmlFor="cap">Daily limit ({newPassAsset})</label>
+                  <input
+                    id="cap"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.5"
+                    min={STELLAR_CONFIG.defaults.minPassCapUsdc}
+                    max={STELLAR_CONFIG.defaults.maxPassCapUsdc}
+                    value={newPassCap}
+                    onChange={(e) => setNewPassCap(Number(e.target.value))}
+                    className="control font-mono"
+                  />
+                </div>
+                <button type="button" onClick={handleCreateInvite} className="action primary min-h-13">
+                  <Link2 /> Generate 2-Step Link
+                </button>
+              </div>
+              {latestInvite && (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-teal-200 bg-teal-50 p-4">
+                  <div className="min-w-0 flex-[1_1_20rem] text-teal-950">
+                    <p className="mb-1 text-sm font-bold">Invite ready · Valid for 15 minutes</p>
+                    <p className="font-mono text-xs leading-relaxed">{latestInvite.url}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => copyText(latestInvite.url, "invite")} className="action primary">
+                      {copiedKey === "invite" ? <Check /> : <Copy />} {copiedKey === "invite" ? "Copied" : "Copy link"}
+                    </button>
+                    <Link href={`/pass/${latestInvite.id}`} className="action secondary">Open invite</Link>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="panel flex flex-wrap items-center justify-between gap-x-6 gap-y-4" aria-label="Vault balances">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 sm:gap-x-10">
+              {(["XLM", "USDC"] as const).map((code) => (
+                <div key={code}>
+                  <p className="text-xs font-semibold text-slate-600">{code} balance</p>
+                  <p className="mt-1 font-mono text-xl font-bold tracking-tight">
+                    {vaultState ? (code === "XLM" ? vaultState.balanceXlm : vaultState.balanceUsdc) : "..."}
+                  </p>
+                </div>
+              ))}
+              <button type="button" onClick={loadLiveChainState} disabled={loadingChain} className="text-link">
+                <RefreshCw size={16} className={loadingChain ? "animate-spin" : ""} /> Sync
+              </button>
+            </div>
+            {isOwner && ownerVault && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full">
+                <button type="button" disabled={fundingVault} onClick={handleFundVaultWithFriendbot} className="action secondary max-sm:grow">
+                  {fundingVault ? <Loader2 className="animate-spin" /> : <Plus />}
+                  {fundingVault ? "Funding..." : "Fund 10 XLM (Friendbot)"}
+                </button>
+                <a href={STELLAR_CONFIG.circleFaucetUrl} target="_blank" rel="noreferrer" className="text-link max-sm:grow max-sm:justify-center">
+                  Get Testnet USDC <ExternalLink size={15} />
+                </a>
+              </div>
+            )}
+            {chainError && (
+              <p role="alert" className="w-full text-sm font-medium text-rose-800">Couldn’t refresh the vault on Stellar Testnet. Select Sync to retry.</p>
+            )}
+          </section>
+
+          {isOwner && !selectedPass && !newPassOpen && (
+            <div className="flex items-start gap-4 py-4">
+              <span className="icon-tile"><CreditCard /></span>
+              <div>
+                <h2 className="section-title">No approved passes yet</h2>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">Fund your vault and share a new pass invite. Requests for approval will appear here.</p>
+              </div>
+            </div>
+          )}
+
+          {selectedPass && (
+            <>
+              <div className="pass-selector" role="group" aria-label="Select a spending pass">
+                {visiblePasses.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedPassId(p.id)}
+                    aria-pressed={selectedPass.id === p.id}
+                    className="action secondary shrink-0 snap-start rounded-full"
+                  >
+                    {p.frozen ? <Snowflake /> : <CreditCard />}
+                    <bdi>{p.label}</bdi>
+                    <span className="font-mono text-xs">{p.dailyCapUsdc} {p.asset ?? "XLM"}</span>
+                    {p.frozen && "(Frozen)"}
+                  </button>
+                ))}
+              </div>
+              <section className="grid gap-5 lg:grid-cols-2 lg:gap-7" aria-label="Selected pass">
+                <div className="min-w-0">
+                  <TactileCard
+                    label={selectedPass.label}
+                    spentUsdc={passState ? spentOnChain : null}
+                    dailyCapUsdc={dailyCap}
+                    assetUnit={activeAsset}
+                    frozen={frozen}
+                    contractShort={contractShort}
+                    feedback={feedback}
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-600">
+                    {passState && <span className="font-mono">Ledger #{passState.latestLedger}</span>}
+                    {selectedPass.txHash && (
+                      <a href={getExplorerTxUrl(selectedPass.txHash)} target="_blank" rel="noreferrer" className="text-link">
+                        View approval <ExternalLink size={14} />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {isOwner ? (
+                  <PolicyControls
+                    asset={activeAsset}
+                    dailyCap={dailyCap}
+                    ruleActive={passState?.ruleActive}
+                    frozen={Boolean(selectedPass.frozen)}
+                    freezeBusy={freezeBusy}
+                    freezeTxHash={selectedPass.freezeTxHash}
+                    auditSnapshot={auditSnapshot}
+                    canFreezeOnChain={canFreezeSelected}
+                    onFreezeOnChain={handleFreezePassOnChain}
+                    onUnfreezeOnChain={handleUnfreezePassOnChain}
+                  />
+                ) : (
+                  <div className="panel space-y-4">
+                    <div>
+                      <h2 className="section-title">Send {activeAsset}</h2>
+                      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                        {frozen
+                          ? "Spending is paused. Ask the owner to unfreeze this pass."
+                          : selectedSpenderKey?.signerType === "webauthn"
+                            ? `Confirm with your passkey on ${selectedSpenderKey.deviceLabel ?? "this device"}. You pay no network fees.`
+                            : `Sign with your browser key on ${selectedSpenderKey?.deviceLabel ?? "this device"}. You pay no network fees.`}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="destination">Recipient address</label>
+                      <input
+                        id="destination"
+                        value={destination}
+                        onChange={(e) => setDestination(e.target.value)}
+                        placeholder="Stellar G... or C... address"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="control font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="amount">Amount ({activeAsset})</label>
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                        <input
+                          id="amount"
+                          type="number"
+                          inputMode="decimal"
+                          step="0.1"
+                          min="0.01"
+                          value={amountInput}
+                          onChange={(e) => setAmountInput(e.target.value)}
+                          className="control font-mono"
+                        />
+                        <button
+                          type="button"
+                          disabled={spendBusy}
+                          onClick={() => handleSpenderSend(Number(amountInput))}
+                          className="action primary"
+                        >
+                          {spendBusy ? <Loader2 className="animate-spin" /> : <Send />} Send {activeAsset}
+                        </button>
+                      </div>
+                    </div>
+                    <details>
+                      <summary className="text-link"><Link2 size={16} /> Use a SEP-7 payment link <ChevronDown size={15} /></summary>
+                      <div className="mt-2 flex items-stretch gap-2">
+                        <input
+                          aria-label="SEP-7 payment link"
+                          value={sep7Input}
+                          onChange={(e) => setSep7Input(e.target.value)}
+                          placeholder="web+stellar:pay?..."
+                          className="control font-mono"
+                        />
+                        <button type="button" onClick={handleApplySep7} className="action secondary">Apply</button>
+                      </div>
+                    </details>
+                    <div className="border-t border-line pt-4">
+                      <h3 className="form-label">Quick payments</h3>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={spendBusy}
+                          onClick={() => handleSpenderSend(Math.min(0.5, dailyCap || 0.5))}
+                          className="action secondary grow"
+                        >
+                          {spendBusy ? <Loader2 className="animate-spin" /> : <Send />}
+                          Send {Math.min(0.5, dailyCap || 0.5)} {activeAsset}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={spendBusy}
+                          onClick={() => handleSpenderSend(overLimitAmount)}
+                          className="action grow border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100"
+                        >
+                          {spendBusy ? <Loader2 className="animate-spin" /> : <ShieldAlert />}
+                          Try {overLimitAmount} {activeAsset} (over limit)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
           <ActivityLog entries={entries} />
-        </div>
-      </section>
+        </>
+      )}
+      <footer className="flex items-center justify-center gap-2 py-3 text-center text-xs font-medium text-slate-600">
+        Testnet only · No real funds are used
+      </footer>
     </main>
   );
 }
 
 export default function CardStudioPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="mx-auto min-h-screen max-w-5xl px-4 py-12 text-sm text-slate-500">
-          Loading PocketPass Card Studio...
-        </main>
-      }
-    >
+    <Suspense fallback={<main className="studio py-12 text-sm text-slate-600" role="status">Loading PocketPass...</main>}>
       <CardStudioInner />
     </Suspense>
   );

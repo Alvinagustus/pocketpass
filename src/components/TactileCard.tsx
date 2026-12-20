@@ -1,163 +1,167 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
-import { Clock, ShieldCheck, Snowflake, WifiOff } from "lucide-react";
+import { useId, type PointerEvent, type ReactNode } from "react";
+import { Ban, Snowflake, Wifi } from "lucide-react";
+
+function PassMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 40 36" width="40" height="36" fill="currentColor">
+      <rect x="2" y="5" width="28" height="21" rx="5" transform="rotate(-12 16 15)" opacity=".55" />
+      <rect x="7" y="11" width="32" height="23" rx="5" />
+      <path d="M13 18h20" stroke="var(--mark-cutout, white)" strokeWidth="3" />
+    </svg>
+  );
+}
+
+export function PocketPassBrand() {
+  return (
+    <div className="flex items-center gap-2 text-[1.35rem] font-extrabold tracking-[-0.055em] sm:text-2xl">
+      <span className="text-brand"><PassMark /></span>
+      PocketPass
+    </div>
+  );
+}
+
+function Chip() {
+  return (
+    <svg className="chip" aria-hidden="true" viewBox="0 0 54 42" fill="none" stroke="currentColor">
+      <rect x="16" y="8" width="22" height="26" rx="5" />
+      <path d="M0 14h16m22 0h16M0 28h16m22 0h16M27 0v8m0 26v8M7 0l11 9m18 0L47 0M7 42l11-9m18 0 11 9" />
+    </svg>
+  );
+}
+
+function Engraving() {
+  const id = useId();
+  return (
+    <svg className="engraving" aria-hidden="true" viewBox="0 0 500 320" preserveAspectRatio="none" fill="none">
+      <defs>
+        <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+          <stop stopColor="currentColor" stopOpacity="0" />
+          <stop offset=".55" stopColor="currentColor" />
+          <stop offset="1" stopColor="currentColor" stopOpacity=".12" />
+        </linearGradient>
+      </defs>
+      <g stroke={`url(#${id})`} strokeWidth=".85">
+        {Array.from({ length: 64 }, (_, i) => (
+          <path key={i} d={`M-20 ${210 + 3 * i} C${310 - i} ${460 - 5 * i} ${240 + i * 3} ${-130 + 8 * i} 540 ${55 + i * 3}`} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+function trackLight(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const { currentTarget, clientX, clientY } = event;
+  const rect = currentTarget.getBoundingClientRect();
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
+  currentTarget.style.setProperty("--rx", `${(0.5 - y) * 9}deg`);
+  currentTarget.style.setProperty("--ry", `${(x - 0.5) * 12}deg`);
+  currentTarget.style.setProperty("--glint-x", `${x * 100}%`);
+  currentTarget.style.setProperty("--glint-y", `${y * 100}%`);
+}
+
+function PassSurface({ children }: { children: ReactNode }) {
+  return (
+    <div className="pass-stage" onPointerMove={trackLight} onPointerLeave={(event) => {
+      for (const name of ["--rx", "--ry", "--glint-x", "--glint-y"]) event.currentTarget.style.removeProperty(name);
+    }}>
+      <div className="pass-face">
+        <Engraving />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function PassPreview() {
+  return (
+    <div className="pass-preview" aria-hidden="true">
+      <div className="pass-back"><Engraving /></div>
+      <PassSurface>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-[1.6cqw] text-[5cqw] font-extrabold tracking-[-0.05em]">
+            <PassMark /> PocketPass
+          </div>
+          <Wifi className="size-[7cqw] rotate-90" />
+        </div>
+        <Chip />
+        <div className="flex items-end justify-between">
+          <div>
+            <p className="text-[2.5cqw] font-semibold tracking-[.18em] text-slate-200 uppercase">Spending pass</p>
+            <p className="mt-[1cqw] font-mono text-[4.2cqw] font-medium">XLM <span className="text-teal-200">/</span> USDC</p>
+          </div>
+          <svg viewBox="0 0 40 40" className="size-[9cqw]" fill="none" stroke="currentColor" strokeWidth="3.5">
+            <path d="M5 24A16 16 0 0 1 32 9m3 7A16 16 0 0 1 8 31M1 26 39 6M1 34 39 14" />
+          </svg>
+        </div>
+      </PassSurface>
+    </div>
+  );
+}
 
 interface TactileCardProps {
   label: string;
-  holderRole: string;
-  spentUsdc: number;
+  spentUsdc: number | null;
   dailyCapUsdc: number;
   frozen: boolean;
-  expiryLabel: string;
   contractShort: string;
-  assetUnit?: string;
+  assetUnit: string;
   feedback: "idle" | "approved" | "rejected";
 }
 
 export function TactileCard({
   label,
-  holderRole,
   spentUsdc,
   dailyCapUsdc,
   frozen,
-  expiryLabel,
   contractShort,
-  assetUnit = "XLM",
+  assetUnit,
   feedback,
 }: TactileCardProps) {
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
-
-  const remaining = Math.max(0, Number((dailyCapUsdc - spentUsdc).toFixed(2)));
-  const pct = dailyCapUsdc > 0 ? Math.min(100, (spentUsdc / dailyCapUsdc) * 100) : 0;
-
-  function handleMove(event: MouseEvent<HTMLDivElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const px = (event.clientX - rect.left) / rect.width;
-    const py = (event.clientY - rect.top) / rect.height;
-    setTilt({
-      rx: (0.5 - py) * 10,
-      ry: (px - 0.5) * 12,
-      gx: px * 100,
-      gy: py * 100,
-    });
-  }
-
-  function handleLeave() {
-    setTilt({ rx: 0, ry: 0, gx: 50, gy: 50 });
-  }
-
-  const cardSurface = frozen
-    ? "from-[#2c313a] via-[#20242b] to-[#171a1f]"
-    : feedback === "rejected"
-      ? "from-[#3b1521] via-[#1f1620] to-[#13171e]"
-      : "from-[#17202b] via-[#121821] to-[#0d1117]";
+  const remaining = spentUsdc === null ? null : Math.max(0, Number((dailyCapUsdc - spentUsdc).toFixed(7)));
+  const pct = dailyCapUsdc > 0 ? Math.min(100, ((spentUsdc ?? 0) / dailyCapUsdc) * 100) : 0;
+  const blocked = feedback === "rejected" && !frozen;
+  const state = frozen ? "frozen" : blocked ? "blocked" : remaining === null ? "unknown" : "active";
 
   return (
-    <div
-      className="perspective-[1000px]"
-      onMouseMove={handleMove}
-      onMouseLeave={handleLeave}
-    >
-      <div
-        className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${cardSurface} p-6 text-white shadow-[0_24px_50px_-20px_rgba(17,19,24,0.45)] transition-transform duration-150 ease-out sm:p-7 ${
-          feedback === "rejected" ? "pp-shake ring-2 ring-rose-500/70" : ""
-        } ${feedback === "approved" ? "pp-pulse ring-2 ring-teal-400/70" : ""}`}
-        style={{
-          transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-        }}
-      >
-        <div
-          className="pointer-events-none absolute inset-0 opacity-45 transition-opacity"
-          style={{
-            background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.18), transparent 55%)`,
-          }}
-        />
-
-        <div className="relative flex items-start justify-between gap-4">
+    <div className={`live-pass ${blocked ? "pp-shake" : feedback === "approved" ? "pp-pulse" : ""}`} data-state={state}>
+      <PassSurface>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
+            <PassMark /> {label}
+          </h2>
+          <span className="pass-state" role="status">
+            {frozen ? <Snowflake size={15} /> : blocked ? <Ban size={15} /> : <span className="size-1.5 rounded-full bg-current" />}
+            {frozen ? "Frozen" : blocked ? "Blocked" : remaining === null ? "Not synced" : "Active"}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-medium tracking-[0.14em] text-slate-300 uppercase">
-              PocketPass · {holderRole}
+            <p className="text-sm font-medium text-slate-200">Remaining today</p>
+            <p className="mt-1 font-mono text-[clamp(1.75rem,8cqw,2.75rem)] leading-tight font-semibold tracking-tight">
+              {frozen ? 0 : remaining ?? "..."}{" "}
+              <span className="text-base text-slate-100">{assetUnit}{frozen && " (Frozen)"}</span>
             </p>
-            <h2 className="mt-1.5 text-xl font-semibold tracking-tight text-white sm:text-2xl">
-              {label}
-            </h2>
           </div>
-
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-              frozen
-                ? "bg-sky-400/15 text-sky-200 ring-1 ring-sky-300/30"
-                : feedback === "rejected"
-                  ? "bg-rose-400/15 text-rose-200 ring-1 ring-rose-300/30"
-                  : "bg-teal-400/15 text-teal-200 ring-1 ring-teal-300/30"
-            }`}
-          >
-            {frozen ? (
-              <>
-                <Snowflake className="h-3.5 w-3.5" /> Frozen
-              </>
-            ) : feedback === "rejected" ? (
-              <>
-                <WifiOff className="h-3.5 w-3.5" /> Blocked
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="h-3.5 w-3.5" /> Active
-              </>
-            )}
-          </span>
+          <Chip />
         </div>
-
-        <div className="relative mt-8">
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <p className="text-xs text-slate-400">
-                {frozen ? "Pass status" : "Remaining today"}
-              </p>
-              <p className="mt-1 font-mono text-3xl font-semibold tracking-tight sm:text-4xl">
-                {frozen ? (
-                  <>
-                    0 <span className="text-base font-medium text-sky-200">{assetUnit} (Frozen)</span>
-                  </>
-                ) : (
-                  <>
-                    {remaining}{" "}
-                    <span className="text-base font-medium text-slate-300">{assetUnit}</span>
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs text-slate-400">Daily cap</p>
-              <p className="mt-1 font-mono text-sm font-medium text-slate-200">
-                {spentUsdc} / {dailyCapUsdc} {assetUnit}
-              </p>
-            </div>
+        <div>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-slate-200">
+            <span>Spent today</span>
+            <span className="font-mono">{spentUsdc ?? "..."} / {dailyCapUsdc} {assetUnit}</span>
           </div>
-
-          <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-white/10">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                frozen
-                  ? "bg-sky-300"
-                  : feedback === "rejected"
-                    ? "bg-rose-400"
-                    : "bg-teal-400"
-              }`}
-              style={{ width: `${pct}%` }}
-            />
+          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/20">
+            <div className="h-full rounded-full bg-current transition-[width] duration-500" style={{ width: `${pct}%` }} />
+          </div>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200">
+            <span className="font-bold">PocketPass</span>
+            <span className="font-mono">{contractShort}</span>
           </div>
         </div>
-
-        <div className="relative mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-xs text-slate-300">
-          <span className="inline-flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5 text-slate-400" />
-            Expires in {expiryLabel}
-          </span>
-          <span className="font-mono text-slate-400">{contractShort}</span>
-        </div>
-      </div>
+      </PassSurface>
     </div>
   );
 }

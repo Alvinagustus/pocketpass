@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, KeyRound, ShieldAlert, X } from "lucide-react";
+import { Check, KeyRound, Loader2, ShieldAlert, X } from "lucide-react";
 import type { ClaimRecord } from "@/lib/claims";
 
 interface ApprovalBannerProps {
@@ -10,78 +10,74 @@ interface ApprovalBannerProps {
   onReject: (claim: ClaimRecord) => void;
 }
 
-export function ApprovalBanner({
-  claims,
-  busyId,
-  onApprove,
-  onReject,
-}: ApprovalBannerProps) {
+export function VerificationTile({ code }: { code?: string }) {
+  return (
+    <div className="verification-tile">
+      <p className="flex items-center justify-center gap-1.5 text-xs font-bold text-amber-900">
+        <KeyRound size={15} /> SAS code
+      </p>
+      {code ? (
+        <p className="mt-1 pl-[.16em] font-mono text-[2.5rem] leading-tight font-bold tracking-[.16em]">{code}</p>
+      ) : (
+        <p className="mt-2 text-sm font-semibold">Code unavailable</p>
+      )}
+    </div>
+  );
+}
+
+export function DeviceDetails({ claim }: { claim: ClaimRecord }) {
+  return (
+    <p className="text-sm leading-6 text-slate-600">
+      <bdi className="font-semibold text-slate-800">{claim.deviceLabel ?? "Unknown device"}</bdi>
+      {" · "}{claim.signerType === "webauthn" ? "Passkey" : "Browser key"}
+      {claim.keyFingerprint && <span className="font-mono text-xs"> · {claim.keyFingerprint}</span>}
+    </p>
+  );
+}
+
+export function ApprovalBanner({ claims, busyId, onApprove, onReject }: ApprovalBannerProps) {
   const pendingApproval = claims.filter((c) => c.status === "PENDING_APPROVAL");
-  if (pendingApproval.length === 0) return null;
+  if (!pendingApproval.length) return null;
 
   return (
-    <div className="space-y-3">
+    <section className="space-y-3" aria-label="Pending approvals" aria-live="polite">
       {pendingApproval.map((claim) => (
-        <div
-          key={claim.id}
-          className="rounded-2xl border border-amber-300/80 bg-amber-50 p-4 shadow-sm sm:p-5"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-amber-800 uppercase">
-                <ShieldAlert className="h-4 w-4" />
-                2-Step Approval Required
-              </div>
-              <h3 className="text-base font-semibold text-slate-900">
-                {claim.label} ({claim.dailyCapUsdc} {claim.asset ?? "XLM"}/day)
-              </h3>
-              <p className="text-sm text-slate-700">
-                Device:{" "}
-                <span className="font-medium text-slate-900">
-                  {claim.deviceLabel ?? "Unknown device"}
-                </span>{" "}
-                · {claim.signerType ?? "ed25519"} · Key{" "}
-                <span className="font-mono text-xs text-slate-600">
-                  {claim.keyFingerprint ?? "pending"}
-                </span>
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-amber-300 bg-white px-4 py-2 text-center">
-              <p className="flex items-center justify-center gap-1 text-[11px] font-medium text-slate-500 uppercase">
-                <KeyRound className="h-3 w-3" /> SAS Code
-              </p>
-              <p className="font-mono text-2xl font-bold tracking-[0.22em] text-slate-900">
-                {claim.sasCode}
-              </p>
-            </div>
+        <article key={claim.id} className="approval-panel grid items-center gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
+          <VerificationTile code={claim.sasCode} />
+          <div className="space-y-1.5">
+            <p className="eyebrow flex items-center gap-2 text-amber-900">
+              <ShieldAlert size={17} /> Approval required
+            </p>
+            <h2 className="section-title">
+              <bdi>{claim.label}</bdi>{" · "}
+              <span className="font-mono text-base">{claim.dailyCapUsdc} {claim.asset ?? "XLM"}/day</span>
+            </h2>
+            <DeviceDetails claim={claim} />
+            <p className="text-sm font-medium text-amber-950">
+              Only approve if all four digits match the code on the recipient’s device.
+            </p>
           </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap gap-2 sm:col-start-2">
             <button
               type="button"
-              disabled={busyId === claim.id}
+              disabled={busyId === claim.id || !claim.sasCode}
               onClick={() => onApprove(claim)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50"
+              className="action primary max-sm:grow"
             >
-              <Check className="h-4 w-4" />
-              {busyId === claim.id ? "Signing On-Chain..." : "Approve On-Chain"}
+              {busyId === claim.id ? <Loader2 className="animate-spin" /> : <Check />}
+              {busyId === claim.id ? "Updating..." : "Approve pass"}
             </button>
             <button
               type="button"
               disabled={busyId === claim.id}
               onClick={() => onReject(claim)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+              className="action secondary text-rose-800 max-sm:grow"
             >
-              <X className="h-4 w-4" />
-              Reject &amp; Burn
+              <X /> Reject
             </button>
-            <span className="text-xs text-amber-900/80">
-              Confirm this 4-digit code matches the recipient device before approving.
-            </span>
           </div>
-        </div>
+        </article>
       ))}
-    </div>
+    </section>
   );
 }

@@ -5,6 +5,9 @@ import Link from "next/link";
 import { Keypair } from "@stellar/stellar-sdk";
 import {
   ArrowLeft,
+  ArrowRight,
+  Hourglass,
+  Loader2,
   CheckCircle2,
   ExternalLink,
   Fingerprint,
@@ -12,6 +15,9 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
+import { VerificationTile, DeviceDetails } from "@/components/ApprovalBanner";
+import { displayError } from "@/components/ActivityLog";
+import { PocketPassBrand } from "@/components/TactileCard";
 import type { ClaimRecord } from "@/lib/claims";
 import { getExplorerTxUrl } from "@/lib/stellar-config";
 import { bytesToHex, registerPocketPasskey } from "@/lib/webauthn-p256";
@@ -159,138 +165,108 @@ export default function RecipientClaimPage({
   const asset = claim?.asset ?? "XLM";
 
   return (
-    <main className="mx-auto min-h-screen max-w-lg px-4 py-12">
-      <Link
-        href="/"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-slate-900"
-      >
-        <ArrowLeft className="h-4 w-4" /> Back to Card Studio
-      </Link>
-
-      <div className="mt-5 rounded-3xl border border-[#ddd9cf] bg-white p-6 shadow-sm sm:p-8">
+    <main className="mx-auto max-w-[34rem] px-4 py-5 sm:py-12">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <PocketPassBrand />
+        <Link href="/" className="text-link"><ArrowLeft size={16} /> Card Studio</Link>
+      </div>
+      <div className="panel space-y-6 sm:p-8">
         {loading ? (
-          <p className="text-sm text-slate-500">Loading spending pass invite...</p>
+          <p className="flex items-center gap-3 text-sm font-semibold" role="status">
+            <Loader2 size={18} className="animate-spin text-brand" /> Loading your invite...
+          </p>
         ) : error && !claim ? (
-          <div className="space-y-2 text-center">
-            <ShieldAlert className="mx-auto h-10 w-10 text-rose-700" />
-            <h1 className="text-lg font-semibold text-slate-900">Invite unavailable</h1>
-            <p className="text-sm text-slate-600">{error}</p>
+          <div className="space-y-3 py-5 text-center" role="alert">
+            <ShieldAlert className="mx-auto size-10 text-rose-700" />
+            <h1 className="section-title">Invite unavailable</h1>
+            <p className="text-sm text-slate-600">{displayError(error)}</p>
           </div>
         ) : claim ? (
-          <div className="space-y-5">
-            <div>
-              <p className="text-xs font-semibold tracking-wider text-teal-800 uppercase">
-                2-Step Passkey Claim ({asset})
-              </p>
-              <h1 className="mt-1 text-2xl font-bold text-slate-900">{claim.label}</h1>
-              <p className="mt-1 text-sm text-slate-600">
-                Daily cap:{" "}
-                <span className="font-mono font-semibold">
-                  {claim.dailyCapUsdc} {asset}
-                </span>{" "}
-                · Status: <span className="font-semibold text-slate-900">{claim.status}</span>
+          <>
+            <div className="border-b border-line pb-5">
+              <p className="eyebrow text-brand">Pass invite · Stellar Testnet</p>
+              <h1 className="mt-2 text-3xl font-extrabold tracking-tight">{claim.label}</h1>
+              <p className="mt-2 text-sm text-slate-600">
+                Daily limit <span className="ml-1 font-mono font-semibold text-slate-900">{claim.dailyCapUsdc} {asset}</span>
               </p>
             </div>
 
             {claim.status === "PENDING_CLAIM" && (
-              <div className="space-y-4">
+              <div className="space-y-5">
                 <div>
-                  <label className="text-xs font-medium text-slate-600">Device label</label>
+                  <h2 className="section-title">1 of 2 · Link your device</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                    Create a passkey, then compare your four-digit code with the owner. You can only spend after they approve.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="device" className="form-label">Device name</label>
                   <input
+                    id="device"
                     value={deviceLabel}
                     onChange={(e) => setDeviceLabel(e.target.value)}
                     placeholder="My Travel Device"
-                    className="mt-1 w-full rounded-xl border border-[#ddd9cf] px-3 py-2 text-sm outline-none focus:border-teal-700"
+                    className="control"
                   />
                 </div>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleCreatePasskey}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50"
-                >
-                  <Fingerprint className="h-4 w-4" />
-                  Create WebAuthn Passkey (P-256)
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleDemoEd25519}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#ddd9cf] bg-[#f5f4f0] px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-[#eceae3] disabled:opacity-50"
-                >
-                  <KeyRound className="h-4 w-4" />
-                  Fallback: Ed25519 Key (No Passkey)
-                </button>
-                {error && <p className="text-xs font-medium text-rose-700">{error}</p>}
-                <p className="text-xs text-slate-500">
-                  Your private key stays strictly in this browser or authenticator. This invite has zero spending power until the Owner verifies your 4-digit code and approves the pass.
+                <div className="space-y-3">
+                  <button type="button" disabled={submitting} onClick={handleCreatePasskey} className="action primary w-full">
+                    {submitting ? <Loader2 className="animate-spin" /> : <Fingerprint />}
+                    {submitting ? "Linking device..." : "Create a passkey"}
+                  </button>
+                  <button type="button" disabled={submitting} onClick={handleDemoEd25519} className="action secondary w-full">
+                    <KeyRound /> Use a browser key instead
+                  </button>
+                  {error && <p className="text-sm font-medium text-rose-800" role="alert">{displayError(error)}</p>}
+                </div>
+                <p className="text-sm leading-relaxed text-slate-600">
+                  A passkey uses your device’s screen lock. A browser key is stored only in this browser and is lost if you clear site data.
                 </p>
               </div>
             )}
 
             {claim.status === "PENDING_APPROVAL" && (
-              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-center">
-                <p className="text-xs font-semibold tracking-wider text-amber-800 uppercase">
-                  Waiting for Owner On-Chain Approval
+              <section className="approval-panel space-y-4 text-center" role="status">
+                <h2 className="flex items-center justify-center gap-2 font-bold text-amber-950">
+                  <Hourglass size={18} /> 2 of 2 · Waiting for approval
+                </h2>
+                <VerificationTile code={claim.sasCode} />
+                <p className="text-sm leading-relaxed font-medium text-amber-950">
+                  {claim.sasCode
+                    ? "Compare this code directly with the owner. This page updates automatically after approval."
+                    : "Open this invite in the browser where you claimed it to see your code."}
                 </p>
-                <p className="mt-2 text-sm text-slate-700">
-                  Share this 4-digit SAS verification code with the Owner:
-                </p>
-                <p className="mt-3 font-mono text-4xl font-bold tracking-[0.28em] text-slate-900">
-                  {claim.sasCode}
-                </p>
-                <p className="mt-3 font-mono text-[11px] text-slate-500">
-                  {claim.deviceLabel} · {claim.signerType ?? "ed25519"} · {claim.keyFingerprint}
-                </p>
-              </div>
+                <DeviceDetails claim={claim} />
+              </section>
             )}
 
             {claim.status === "APPROVED" && (
-              <div className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center">
-                <CheckCircle2 className="mx-auto h-9 w-9 text-teal-700" />
-                <h2 className="text-base font-semibold text-teal-950">
-                  Pass Approved On-Chain &amp; Invite Burned
-                </h2>
-                <p className="text-sm text-teal-900">
-                  Your device key is authorized for up to{" "}
-                  <span className="font-mono font-semibold">
-                    {claim.dailyCapUsdc} {asset}/day
-                  </span>{" "}
-                  (Rule #{claim.contextRuleId ?? "?"}). This one-time invite link is permanently disabled.
+              <section className="space-y-3 text-center" role="status">
+                <CheckCircle2 className="mx-auto size-10 text-brand" />
+                <h2 className="section-title">Pass approved</h2>
+                <p className="text-sm leading-relaxed text-slate-600">
+                  {claim.frozen ? "The owner has paused spending on this pass." : "Open Spender View on the device you linked to start spending."}
+                  {" "}This one-time invite is now closed.
                 </p>
+                <Link href={`/?tab=spender&pass=${encodeURIComponent(claim.id)}`} className="action primary w-full">
+                  Open Spender View <ArrowRight />
+                </Link>
                 {claim.txHash && (
-                  <a
-                    href={getExplorerTxUrl(claim.txHash)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-teal-800 underline hover:text-teal-950"
-                  >
-                    View approval on Stellar Expert <ExternalLink className="h-3.5 w-3.5" />
+                  <a href={getExplorerTxUrl(claim.txHash)} target="_blank" rel="noreferrer" className="text-link">
+                    View approval on Stellar Expert <ExternalLink size={15} />
                   </a>
                 )}
-                <div className="pt-2">
-                  <Link
-                    href={`/?tab=spender&pass=${encodeURIComponent(claim.id)}`}
-                    className="inline-flex w-full items-center justify-center rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
-                  >
-                    Open Spender View
-                  </Link>
-                </div>
-              </div>
+              </section>
             )}
 
             {(claim.status === "REJECTED" || claim.status === "EXPIRED") && (
-              <div className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-center">
-                <XCircle className="mx-auto h-9 w-9 text-rose-700" />
-                <h2 className="text-base font-semibold text-rose-950">
-                  Invite {claim.status === "REJECTED" ? "Rejected" : "Expired"}
-                </h2>
-                <p className="text-sm text-rose-900">
-                  No on-chain permissions were granted. Ask the Owner for a new invite link.
-                </p>
-              </div>
+              <section className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-center" role="status">
+                <XCircle className="mx-auto size-9 text-rose-700" />
+                <h2 className="section-title text-rose-950">Invite {claim.status === "REJECTED" ? "rejected" : "expired"}</h2>
+                <p className="text-sm text-rose-900">No spending access was granted. Ask the owner for a new invite link.</p>
+              </section>
             )}
-          </div>
+          </>
         ) : null}
       </div>
     </main>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, CheckCircle2, XCircle } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, History, Snowflake, XCircle } from "lucide-react";
 import { getExplorerTxUrl } from "@/lib/stellar-config";
 
 export interface ActivityEntry {
@@ -19,62 +19,73 @@ interface ActivityLogProps {
   entries: ActivityEntry[];
 }
 
+// Never surface raw wallet, network or contract diagnostics in the spending UI.
+export function displayError(message: string) {
+  if (/cancelled|not allowed|timed out/i.test(message)) return "The request was cancelled or timed out. Please try again.";
+  if (/passkeys are not supported/i.test(message)) return "This browser doesn’t support passkeys. Try a different browser.";
+  if (/invite not found|invite has expired/i.test(message)) return "Ask the owner to send you a new invite link.";
+  if (/failed to update claim record/i.test(message)) return "The pass was approved, but the invite didn’t update. Check your vault before trying again.";
+  if (/^Blocked by on-chain/.test(message)) return "Check the remaining daily limit and whether the pass is frozen.";
+  if (/^Too (small|big):/.test(message)) return "Check that the amount is within the allowed range.";
+  if (/^(Destination must|Amount must|Pass label is required|Too many pass invites|SEP-7 |Missing SEP-7 |URI must start)/.test(message)) return message;
+  return "We couldn’t complete this request. Check your connection and try again.";
+}
+
 export function ActivityLog({ entries }: ActivityLogProps) {
   return (
-    <div className="rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
-      <h3 className="text-sm font-semibold text-slate-900">Activity</h3>
-
+    <section className="panel">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="section-title">Activity</h2>
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"><History size={15} /> This session</span>
+      </div>
       {entries.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-500">
-          No activity yet. Create a pass, approve it, or send a payment to see confirmed transactions here.
-        </p>
+        <p className="mt-3 text-sm text-slate-600">Payments and pass updates will appear here.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-[#eceae3]">
-          {entries.map((entry) => (
-            <li
-              key={entry.id}
-              className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-1 last:pb-0"
-            >
-              <div className="flex items-start gap-2.5">
-                {entry.status === "approved" ? (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+        <ul className="mt-2 divide-y divide-line" aria-live="polite">
+          {entries.map((entry) => {
+            const approved = entry.status === "approved";
+            const frozen = !approved && entry.txHash;
+            return (
+              <li key={entry.id} className="flex items-start gap-3 py-4 last:pb-0">
+                {approved ? (
+                  <CheckCircle2 className="mt-0.5 size-5 text-brand" />
+                ) : frozen ? (
+                  <Snowflake className="mt-0.5 size-5 text-sky-800" />
                 ) : (
-                  <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                  <XCircle className="mt-0.5 size-5 text-rose-700" />
                 )}
-                <div>
-                  <p className="text-sm font-medium text-slate-900">
-                    {entry.title ? (
-                      entry.title
-                    ) : (
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-sm font-bold">
+                    {entry.title ?? (
                       <>
-                        {entry.status === "approved" ? "Sent" : "Blocked"}{" "}
-                        <span className="font-mono">
-                          {entry.amountUsdc} {entry.assetUnit ?? "XLM"}
-                        </span>
+                        {approved ? "Sent" : "Blocked"}{" "}
+                        <span className="font-mono">{entry.amountUsdc} {entry.assetUnit ?? "XLM"}</span>
                       </>
                     )}
                   </p>
-                  <p className="mt-0.5 text-xs text-slate-600">{entry.detail}</p>
-                  <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                  <p className="text-sm leading-relaxed text-slate-600">
+                    {approved || frozen ? entry.detail : displayError(entry.detail)}
+                  </p>
+                  <p className="font-mono text-xs leading-5 text-slate-600">
                     {entry.destination.slice(0, 8)}...{entry.destination.slice(-6)} · {entry.timestamp}
                   </p>
                 </div>
-              </div>
-
-              {entry.txHash && (
-                <a
-                  href={getExplorerTxUrl(entry.txHash)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#ddd9cf] px-2.5 py-1 text-xs font-medium text-teal-800 transition hover:bg-teal-50"
-                >
-                  Stellar Expert <ArrowUpRight className="h-3 w-3" />
-                </a>
-              )}
-            </li>
-          ))}
+                {entry.txHash && (
+                  <a
+                    href={getExplorerTxUrl(entry.txHash)}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="View transaction on Stellar Expert"
+                    className="text-link min-w-11 justify-center rounded-xl hover:bg-teal-50 sm:px-2"
+                  >
+                    <span className="hidden sm:inline">Stellar Expert</span><ArrowUpRight size={18} />
+                  </a>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Code2, ExternalLink, Loader2, ShieldCheck, Snowflake, Unlock } from "lucide-react";
-import { STELLAR_CONFIG, getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
+import { ChevronDown, ExternalLink, Loader2, ScrollText, ShieldCheck, Snowflake, Unlock } from "lucide-react";
+import { getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
 
 interface PolicyControlsProps {
   asset: AssetCode;
   dailyCap: number;
-  ruleId: number | null;
-  ruleActive: boolean;
+  ruleActive?: boolean;
   frozen: boolean;
   freezeBusy: boolean;
   freezeTxHash?: string;
@@ -21,7 +20,6 @@ interface PolicyControlsProps {
 export function PolicyControls({
   asset,
   dailyCap,
-  ruleId,
   ruleActive,
   frozen,
   freezeBusy,
@@ -34,93 +32,55 @@ export function PolicyControls({
   const [showAudit, setShowAudit] = useState(false);
 
   return (
-    <div className="rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">Pass Controls</h3>
-          <p className="text-xs text-slate-500">
-            Daily limit: {dailyCap} {asset}/day · Resets every 24h on Stellar
-          </p>
-        </div>
+    <section className="panel flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="section-title">Pass controls</h2>
+        {frozen || ruleActive === false ? (
+          <span className="badge bg-sky-50 text-sky-900"><Snowflake size={15} /> Frozen</span>
+        ) : ruleActive ? (
+          <span className="badge bg-teal-50 text-teal-900"><ShieldCheck size={15} /> Active on Stellar</span>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="text-sm font-medium text-slate-600">Daily limit</span>
+        <span className="font-mono font-semibold">{dailyCap} {asset}</span>
+      </div>
+      <p className="text-sm leading-relaxed text-slate-600">
+        {frozen
+          ? "Spending is paused. Unfreeze this pass to let the recipient spend again."
+          : "Freeze this pass to stop spending. You can unfreeze it here at any time."}
+      </p>
+      <button
+        type="button"
+        disabled={!canFreezeOnChain || freezeBusy}
+        onClick={frozen ? onUnfreezeOnChain : onFreezeOnChain}
+        className={`action ${frozen ? "primary" : "bg-slate-900 text-white hover:bg-slate-800"}`}
+      >
+        {freezeBusy ? <Loader2 className="animate-spin" /> : frozen ? <Unlock /> : <Snowflake />}
+        {frozen ? (freezeBusy ? "Unfreezing..." : "Unfreeze Pass") : (freezeBusy ? "Freezing..." : "Freeze Pass")}
+      </button>
+      {!canFreezeOnChain && <p className="text-sm text-slate-600">Only the issuing vault can change this pass.</p>}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 border-t border-line pt-2">
         <button
           type="button"
           onClick={() => setShowAudit((prev) => !prev)}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#ddd9cf] px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+          aria-expanded={showAudit}
+          className="text-link text-slate-700"
         >
-          <Code2 className="h-3.5 w-3.5" />
-          {showAudit ? "Hide Audit" : "Owner Audit"}
+          <ScrollText size={16} /> Owner Audit
+          <ChevronDown size={15} className={`transition-transform ${showAudit ? "rotate-180" : ""}`} />
         </button>
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eceae3] bg-[#faf9f6] p-3">
-        <div className="flex items-center gap-2 text-xs font-semibold">
-          {ruleActive && !frozen ? (
-            <>
-              <ShieldCheck className="h-4 w-4 text-teal-700" />
-              <span className="text-teal-900">Active on Stellar</span>
-            </>
-          ) : (
-            <>
-              <Snowflake className="h-4 w-4 text-rose-700" />
-              <span className="text-rose-900">Frozen on Stellar</span>
-            </>
-          )}
-        </div>
-
         {freezeTxHash && (
-          <a
-            href={getExplorerTxUrl(freezeTxHash)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-700 underline hover:text-rose-900"
-          >
-            Freeze TX <ExternalLink className="h-3 w-3" />
+          <a href={getExplorerTxUrl(freezeTxHash)} target="_blank" rel="noreferrer" className="text-link">
+            Freeze receipt <ExternalLink size={14} />
           </a>
         )}
       </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-2.5">
-        {frozen ? (
-          <button
-            type="button"
-            disabled={!canFreezeOnChain || freezeBusy}
-            onClick={onUnfreezeOnChain}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {freezeBusy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Unlock className="h-4 w-4" />
-            )}
-            {freezeBusy ? "Unfreezing..." : "Unfreeze Pass"}
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={!canFreezeOnChain || freezeBusy}
-            onClick={onFreezeOnChain}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {freezeBusy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Snowflake className="h-4 w-4" />
-            )}
-            {freezeBusy ? "Freezing..." : "Freeze Pass"}
-          </button>
-        )}
-        {!canFreezeOnChain && (
-          <span className="text-xs text-slate-500">
-            Select a pass issued by your connected Owner Vault to freeze or unfreeze it on-chain.
-          </span>
-        )}
-      </div>
-
       {showAudit && (
-        <pre className="mt-4 overflow-x-auto rounded-xl bg-[#111318] p-4 font-mono text-xs leading-relaxed text-slate-200">
+        <pre className="rounded-xl bg-slate-900 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-slate-100">
           {JSON.stringify(auditSnapshot, null, 2)}
         </pre>
       )}
-    </div>
+    </section>
   );
 }
