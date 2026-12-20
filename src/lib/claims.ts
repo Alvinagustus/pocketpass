@@ -104,15 +104,25 @@ export function materializeStatus(record: ClaimRecord, now = Date.now()): ClaimR
 const memoryStore = new Map<string, ClaimRecord>();
 const REDIS_PREFIX = "pocketpass:claim:";
 
+function getRedisConfig(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
+  if (!url || !token) return null;
+  return { url, token };
+}
+
+export function getClaimsPersistenceMode(): "redis" | "memory" {
+  return getRedisConfig() ? "redis" : "memory";
+}
+
 function hasUpstash(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
-  );
+  return getRedisConfig() !== null;
 }
 
 async function upstashCommand(command: string[]): Promise<unknown> {
-  const url = process.env.UPSTASH_REDIS_REST_URL!;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
+  const cfg = getRedisConfig()!;
+  const url = cfg.url;
+  const token = cfg.token;
   const res = await fetch(url, {
     method: "POST",
     headers: {

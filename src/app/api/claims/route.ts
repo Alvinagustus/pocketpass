@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { createClaim, listClaims } from "@/lib/claims";
+import { createClaim, getClaimsPersistenceMode, listClaims } from "@/lib/claims";
 
 export async function GET() {
   try {
     const claims = await listClaims();
-    return NextResponse.json({ success: true, claims });
+    return NextResponse.json({ success: true, persistence: getClaimsPersistenceMode(), claims });
   } catch (error) {
     return NextResponse.json(
       {
