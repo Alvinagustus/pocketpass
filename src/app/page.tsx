@@ -152,11 +152,18 @@ function CardStudioInner() {
   }, [loadClaims]);
 
   const approvedPasses = claims.filter((c) => c.status === "APPROVED");
+  const ownerPasses = ownerVault
+    ? approvedPasses.filter((p) => p.vaultContractId === ownerVault.contractId)
+    : [];
+  const spenderPasses = approvedPasses.filter((p) => readSpenderKey(p.id) !== null);
+  const visiblePasses = tab === "owner" ? ownerPasses : spenderPasses;
   const selectedPass =
-    approvedPasses.find((p) => p.id === selectedPassId) ?? approvedPasses[0] ?? null;
+    visiblePasses.find((p) => p.id === selectedPassId) ?? visiblePasses[0] ?? null;
 
   const activeContractId =
-    selectedPass?.vaultContractId ?? ownerVault?.contractId ?? "";
+    tab === "owner"
+      ? (ownerVault?.contractId ?? "")
+      : (selectedPass?.vaultContractId ?? "");
   const activeRuleId = selectedPass?.contextRuleId ?? 0;
   const activeAsset: AssetCode = selectedPass?.asset ?? "XLM";
 
@@ -851,13 +858,13 @@ function CardStudioInner() {
             tab === "spender" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
           }`}
         >
-          Spender View ({approvedPasses.length})
+          Spender View ({spenderPasses.length})
         </button>
       </div>
 
-      {approvedPasses.length > 0 && (
+      {visiblePasses.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2">
-          {approvedPasses.map((p) => (
+          {visiblePasses.map((p) => (
             <button
               key={p.id}
               type="button"
