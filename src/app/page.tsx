@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Plus,
+  RefreshCw,
   Send,
   Shield,
   ShieldAlert,
@@ -23,6 +24,20 @@ import testnetManifest from "../../deployments/testnet.json";
 import type { ClaimRecord } from "@/lib/claims";
 
 type ActiveTab = "owner" | "spender";
+
+interface LiveChainState {
+  source: string;
+  asset: string;
+  contractId: string;
+  ruleId: number;
+  latestLedger: number;
+  balanceXlm: number;
+  spendingLimitXlm: number;
+  spentXlm: number;
+  remainingXlm: number;
+  periodLedgers: number;
+  history: Array<{ amountXlm: number; ledgerSequence: number }>;
+}
 
 export default function CardStudioPage() {
   const [tab, setTab] = useState<ActiveTab>("owner");
@@ -46,6 +61,9 @@ export default function CardStudioPage() {
   const [newPassCap, setNewPassCap] = useState(40);
   const [latestInvite, setLatestInvite] = useState<{ id: string; url: string } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [liveChain, setLiveChain] = useState<LiveChainState | null>(null);
+  const [loadingChain, setLoadingChain] = useState(false);
+  const [chainError, setChainError] = useState<string | null>(null);
 
   const loadClaims = useCallback(async () => {
     try {
@@ -60,11 +78,30 @@ export default function CardStudioPage() {
     }
   }, []);
 
+  const loadLiveChainState = useCallback(async () => {
+    setLoadingChain(true);
+    setChainError(null);
+    try {
+      const res = await fetch("/api/account/state", { cache: "no-store" });
+      const data = (await res.json()) as LiveChainState & { success?: boolean; error?: string };
+      if (!res.ok || !data.success) {
+        setChainError(data.error ?? "Failed to load on-chain state.");
+        return;
+      }
+      setLiveChain(data);
+    } catch {
+      setChainError("Could not reach Stellar Testnet RPC.");
+    } finally {
+      setLoadingChain(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadClaims();
+    loadLiveChainState();
     const timer = setInterval(loadClaims, 5000);
     return () => clearInterval(timer);
-  }, [loadClaims]);
+  }, [loadClaims, loadLiveChainState]);
 
   function triggerFeedback(state: "approved" | "rejected") {
     setFeedback(state);
@@ -183,6 +220,8 @@ export default function CardStudioPage() {
         setDailyCapUsdc(claim.dailyCapUsdc);
         setSpentUsdc(0);
         setFrozen(false);
+        setNewPassOpen(false);
+        setLatestInvite(null);
         triggerFeedback("approved");
       }
       await loadClaims();
@@ -475,10 +514,62 @@ export default function CardStudioPage() {
           <h2 className="text-sm font-semibold text-slate-900">
             Verified On-Chain Testnet Proof (Smart Account v0.8.0)
           </h2>
-          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200">
-            Live TX hashes from deployments/testnet.json
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200">
+              {liveChain ? `Live RPC · Ledger #${liveChain.latestLedger.toLocaleString()}` : "Loading Soroban RPC..."}
+            </span>
+            <button
+              type="button"
+              onClick={loadLiveChainState}
+              disabled={loadingChain}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#ddd9cf] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${loadingChain ? "animate-spin" : ""}`} /> Refresh On-Chain
+            </button>
+          </div>
         </div>
+
+        {chainError && (
+          <p className="mt-2 text-xs font-medium text-rose-700">{chainError}</p>
+        )}
+
+        {liveChain && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-[#eceae3] bg-[#f5f4f0] p-3">
+              <p className="text-[11px] text-slate-500">Live Vault Balance</p>
+              <p className="mt-0.5 font-mono text-lg font-bold text-slate-900">
+                {liveChain.balanceXlm} XLM
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#eceae3] bg-[#f5f4f0] p-3">
+              <p className="text-[11px] text-slate-500">On-Chain Daily Cap</p>
+              <p className="mt-0.5 font-mono text-lg font-bold text-slate-900">
+                {liveChain.spendingLimitXlm} XLM
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#eceae3] bg-[#f5f4f0] p-3">
+              <p className="text-[11px] text-slate-500">Spent On-Chain</p>
+              <p className="mt-0.5 font-mono text-lg font-bold text-slate-900">
+                {liveChain.spentXlm} / {liveChain.spendingLimitXlm} XLM
+              </p>
+            </div>
+            <div className="rounded-xl border border-teal-200 bg-teal-50 p-3">
+              <p className="text-[11px] text-teal-800">Remaining Cap</p>
+              <p className="mt-0.5 font-mono text-lg font-bold text-teal-900">
+                {liveChain.remainingXlm} XLM
+              </p>
+            </div>
+          </div>
+        )}
+
+        {liveChain && liveChain.history.length > 0 && (
+          <p className="mt-2 font-mono text-[11px] text-slate-600">
+            On-chain spending_history:{" "}
+            {liveChain.history
+              .map((h) => `${h.amountXlm} XLM @ ledger #${h.ledgerSequence}`)
+              .join(", ")}
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
           {testnetManifest.demoSmartAccountId && (
             <a
