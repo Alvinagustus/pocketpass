@@ -11,6 +11,7 @@ interface TactileCardProps {
   frozen: boolean;
   expiryLabel: string;
   contractShort: string;
+  assetUnit?: string;
   feedback: "idle" | "approved" | "rejected";
 }
 
@@ -22,6 +23,7 @@ export function TactileCard({
   frozen,
   expiryLabel,
   contractShort,
+  assetUnit = "XLM",
   feedback,
 }: TactileCardProps) {
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
@@ -112,13 +114,13 @@ export function TactileCard({
             <div>
               <p className="text-xs text-slate-400">Remaining today</p>
               <p className="mt-1 font-mono text-3xl font-semibold tracking-tight sm:text-4xl">
-                {remaining} <span className="text-base font-medium text-slate-300">USDC</span>
+                {remaining} <span className="text-base font-medium text-slate-300">{assetUnit}</span>
               </p>
             </div>
             <div className="text-right">
               <p className="text-xs text-slate-400">Daily cap</p>
               <p className="mt-1 font-mono text-sm font-medium text-slate-200">
-                {spentUsdc} / {dailyCapUsdc} USDC
+                {spentUsdc} / {dailyCapUsdc} {assetUnit}
               </p>
             </div>
           </div>

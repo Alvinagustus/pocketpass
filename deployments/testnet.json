@@ -15,12 +15,12 @@
     "cctpTokenMessengerMinter": "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
     "cctpForwarder": "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ"
   },
-  "demoSmartAccountId": "CC5W5BCU6KQW7UXS2SU5JFGTAEQUXHIDNGJJ33QZUL6ZKXGCDVKGOWBY",
+  "demoSmartAccountId": "CB6C555HBPU4WDSBPSOJZG2KG4KLG6GRY5H4OOHRO5INV37DOYXTRMUT",
   "txHashes": {
-    "deploy": "e57a0fd438a980cb658303d89573c5127f06a15cbdd0c17a22618e08e1c763e7",
-    "fundSmartAccount": "b2f12987efca126c52d81e93df38d3a39cda09cb1a04d46ee2ca602a85f20be8",
-    "addSpendingLimitRule": "9c1c1de344310af353bb39f9a5a2663bca1a1ef424871120fcdf135d104cde19",
-    "approvedSpend": "b7f38173633bd2b3a9320f3cfc5d6a02602095c97d8c957913c43afdc3b4a0a9",
+    "deploy": "146dcc1843977e43ec5c897a5a72a9449307533b1cd615377fa23b65ca2cbf41",
+    "fundSmartAccount": "f7aca48e066bf75d1740625716322cd907eddae50692fa42e8f17f5462178e64",
+    "addSpendingLimitRule": "0edfc30e99ae2216ec68d84a7a2b1371a26026b3b5dea9298d5a3bac24155cb4",
+    "approvedSpend": null,
     "rejectedOverspendDiagnostic": "HostError: Error(Auth, InvalidAction)",
     "rejectedOverspendDecoded": null,
     "rejectedOverspendCode": null

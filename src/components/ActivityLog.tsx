@@ -8,6 +8,7 @@ export interface ActivityEntry {
   timestamp: string;
   status: "approved" | "rejected";
   amountUsdc: number;
+  assetUnit?: string;
   destination: string;
   detail: string;
   txHash?: string;
@@ -42,7 +43,7 @@ export function ActivityLog({ entries }: ActivityLogProps) {
                 <div>
                   <p className="text-sm font-medium text-slate-900">
                     {entry.status === "approved" ? "Sent" : "Rejected"}{" "}
-                    <span className="font-mono">{entry.amountUsdc} USDC</span>
+                    <span className="font-mono">{entry.amountUsdc} {entry.assetUnit ?? "XLM"}</span>
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">{entry.detail}</p>
                   <p className="mt-0.5 font-mono text-[11px] text-slate-400">
