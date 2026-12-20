@@ -235,8 +235,10 @@ function CardStudioInner() {
 
   const [newPassOpen, setNewPassOpen] = useState(false);
   const [newPassAsset, setNewPassAsset] = useState<AssetCode>("XLM");
-  const [newPassLabel, setNewPassLabel] = useState("Travel Phone");
+  const [newPassLabel, setNewPassLabel] = useState("");
+  const [newPassShortLabel, setNewPassShortLabel] = useState("");
   const [newPassCap, setNewPassCap] = useState(3);
+  const [newPassTint, setNewPassTint] = useState<"obsidian" | "cobalt" | "bronze">("obsidian");
   const [latestInvite, setLatestInvite] = useState<{ id: string; url: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -567,6 +569,8 @@ function CardStudioInner() {
         body: JSON.stringify({
           vaultContractId: ownerVault.contractId,
           label: trimmedLabel,
+          shortLabel: newPassShortLabel.trim().slice(0, 16) || undefined,
+          tint: newPassTint,
           asset: newPassAsset,
           dailyCapUsdc: newPassCap,
           validUntilLedgersFromNow: STELLAR_CONFIG.defaults.ledgersPerDay,
@@ -1058,68 +1062,177 @@ function CardStudioInner() {
           </div>
 
           {isOwner && ownerVault && newPassOpen && (
-            <section className="panel space-y-5">
-              <div>
-                <h2 className="section-title">New pass invite</h2>
-                <p className="mt-1 text-sm text-slate-600">Share the link, then check the recipient’s code here before approving.</p>
-              </div>
-              <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.2fr_1fr_auto]">
-                <div>
-                  <p id="asset-label" className="form-label">Asset</p>
-                  <div className="switcher" role="group" aria-labelledby="asset-label">
-                    {(["XLM", "USDC"] as const).map((code) => (
-                      <button type="button" key={code} aria-pressed={newPassAsset === code} onClick={() => setNewPassAsset(code)}>
-                        {code}
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="create-pass-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setNewPassOpen(false);
+                  setLatestInvite(null);
+                }
+              }}
+            >
+              <div className="w-full max-w-md rounded-3xl border border-line bg-white p-6 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.32)]">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 id="create-pass-title" className="text-lg font-bold tracking-tight text-slate-900">
+                    Create spending pass
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Close modal"
+                    onClick={() => {
+                      setNewPassOpen(false);
+                      setLatestInvite(null);
+                    }}
+                    className="grid size-9 cursor-pointer place-items-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {!latestInvite ? (
+                  <div className="mt-5 space-y-4">
+                    <div>
+                      <label className="form-label" htmlFor="pass-label">
+                        Pass title{" "}
+                        <span className="font-mono text-xs text-slate-500">
+                          {newPassLabel.length}/{STELLAR_CONFIG.defaults.maxRuleNameLength}
+                        </span>
+                      </label>
+                      <input
+                        id="pass-label"
+                        value={newPassLabel}
+                        maxLength={STELLAR_CONFIG.defaults.maxRuleNameLength}
+                        onChange={(e) => setNewPassLabel(e.target.value)}
+                        placeholder="e.g. Weekend Travel"
+                        className="control"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="form-label" htmlFor="pass-short-label">
+                        Short tab label
+                      </label>
+                      <input
+                        id="pass-short-label"
+                        value={newPassShortLabel}
+                        maxLength={16}
+                        onChange={(e) => setNewPassShortLabel(e.target.value)}
+                        placeholder="e.g. Travel"
+                        className="control"
+                      />
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-[0.85fr_1.15fr]">
+                      <div>
+                        <p id="asset-label" className="form-label">Asset</p>
+                        <div className="switcher" role="group" aria-labelledby="asset-label">
+                          {(["XLM", "USDC"] as const).map((code) => (
+                            <button
+                              type="button"
+                              key={code}
+                              aria-pressed={newPassAsset === code}
+                              onClick={() => setNewPassAsset(code)}
+                            >
+                              {code}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="form-label" htmlFor="cap">
+                          Daily {newPassAsset} cap
+                        </label>
+                        <input
+                          id="cap"
+                          type="number"
+                          inputMode="decimal"
+                          step="0.5"
+                          min={STELLAR_CONFIG.defaults.minPassCapUsdc}
+                          max={STELLAR_CONFIG.defaults.maxPassCapUsdc}
+                          value={newPassCap}
+                          onChange={(e) => setNewPassCap(Number(e.target.value))}
+                          className="control font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="form-label">Titanium tint</p>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label="Titanium tint">
+                        {(["obsidian", "cobalt", "bronze"] as const).map((t) => {
+                          const active = newPassTint === t;
+                          const label = t[0].toUpperCase() + t.slice(1);
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setNewPassTint(t)}
+                              className={`cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                                active
+                                  ? "bg-[#111318] text-white shadow-xs"
+                                  : "bg-[#f1f2f4] text-slate-700 hover:bg-[#e4e6ea]"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewPassOpen(false);
+                          setLatestInvite(null);
+                        }}
+                        className="action secondary"
+                      >
+                        Cancel
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={handleCreateInvite}
+                        className="cursor-pointer rounded-xl bg-[#111318] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+                      >
+                        Create pass
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="pass-label">
-                    Pass label <span className="font-mono text-xs text-slate-600">{newPassLabel.length}/{STELLAR_CONFIG.defaults.maxRuleNameLength}</span>
-                  </label>
-                  <input
-                    id="pass-label"
-                    value={newPassLabel}
-                    maxLength={STELLAR_CONFIG.defaults.maxRuleNameLength}
-                    onChange={(e) => setNewPassLabel(e.target.value)}
-                    placeholder="Travel Phone"
-                    className="control"
-                  />
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="cap">Daily limit ({newPassAsset})</label>
-                  <input
-                    id="cap"
-                    type="number"
-                    inputMode="decimal"
-                    step="0.5"
-                    min={STELLAR_CONFIG.defaults.minPassCapUsdc}
-                    max={STELLAR_CONFIG.defaults.maxPassCapUsdc}
-                    value={newPassCap}
-                    onChange={(e) => setNewPassCap(Number(e.target.value))}
-                    className="control font-mono"
-                  />
-                </div>
-                <button type="button" onClick={handleCreateInvite} className="action primary min-h-13">
-                  <Link2 /> Generate 2-Step Link
-                </button>
+                ) : (
+                  <div className="mt-5 space-y-4">
+                    <div className="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-950">
+                      <p className="text-sm font-bold">Invite ready · Valid for 15 minutes</p>
+                      <p className="mt-1 text-xs text-teal-900">
+                        Share this link with the recipient, then verify their 4-digit code to activate the pass on-chain.
+                      </p>
+                      <p className="mt-3 break-all rounded-xl bg-white/80 px-3 py-2 font-mono text-xs text-teal-950">
+                        {latestInvite.url}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyText(latestInvite.url, "invite")}
+                        className="action primary"
+                      >
+                        {copiedKey === "invite" ? <Check /> : <Copy />}{" "}
+                        {copiedKey === "invite" ? "Copied" : "Copy link"}
+                      </button>
+                      <Link href={`/pass/${latestInvite.id}`} className="action secondary">
+                        Open invite
+                      </Link>
+                    </div>
+                  </div>
+                )}
               </div>
-              {latestInvite && (
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-teal-200 bg-teal-50 p-4">
-                  <div className="min-w-0 flex-[1_1_20rem] text-teal-950">
-                    <p className="mb-1 text-sm font-bold">Invite ready · Valid for 15 minutes</p>
-                    <p className="font-mono text-xs leading-relaxed">{latestInvite.url}</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => copyText(latestInvite.url, "invite")} className="action primary">
-                      {copiedKey === "invite" ? <Check /> : <Copy />} {copiedKey === "invite" ? "Copied" : "Copy link"}
-                    </button>
-                    <Link href={`/pass/${latestInvite.id}`} className="action secondary">Open invite</Link>
-                  </div>
-                </div>
-              )}
-            </section>
+            </div>
           )}
 
           <section className="panel flex flex-wrap items-center justify-between gap-x-6 gap-y-4" aria-label="Vault balances">
@@ -1174,7 +1287,7 @@ function CardStudioInner() {
                     className="action secondary shrink-0 snap-start rounded-full"
                   >
                     {p.frozen ? <Snowflake /> : <CreditCard />}
-                    <bdi>{p.label}</bdi>
+                    <bdi>{p.shortLabel || p.label}</bdi>
                     <span className="font-mono text-xs">{p.dailyCapUsdc} {p.asset ?? "XLM"}</span>
                     {p.frozen && "(Frozen)"}
                   </button>
@@ -1187,6 +1300,7 @@ function CardStudioInner() {
                     spentUsdc={passState ? spentOnChain : null}
                     dailyCapUsdc={dailyCap}
                     assetUnit={activeAsset}
+                    tint={selectedPass.tint ?? "obsidian"}
                     frozen={frozen}
                     contractShort={contractShort}
                     feedback={feedback}

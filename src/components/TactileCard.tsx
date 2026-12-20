@@ -109,6 +109,7 @@ interface TactileCardProps {
   frozen: boolean;
   contractShort: string;
   assetUnit: string;
+  tint?: "obsidian" | "cobalt" | "bronze";
   feedback: "idle" | "approved" | "rejected";
 }
 
@@ -119,6 +120,7 @@ export function TactileCard({
   frozen,
   contractShort,
   assetUnit,
+  tint = "obsidian",
   feedback,
 }: TactileCardProps) {
   const remaining = spentUsdc === null ? null : Math.max(0, Number((dailyCapUsdc - spentUsdc).toFixed(7)));
@@ -127,7 +129,7 @@ export function TactileCard({
   const state = frozen ? "frozen" : blocked ? "blocked" : remaining === null ? "unknown" : "active";
 
   return (
-    <div className={`live-pass ${blocked ? "pp-shake" : feedback === "approved" ? "pp-pulse" : ""}`} data-state={state}>
+    <div className={`live-pass ${blocked ? "pp-shake" : feedback === "approved" ? "pp-pulse" : ""}`} data-state={state} data-tint={tint}>
       <PassSurface>
         <div className="flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">

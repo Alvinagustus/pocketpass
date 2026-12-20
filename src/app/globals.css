@@ -224,6 +224,22 @@
 .live-pass .chip { width: clamp(2rem, 10cqw, 3rem); }
 .live-pass .pass-state { color: var(--signal); background: #07131dcc; }
 .live-pass .bg-current { color: var(--signal); }
+.live-pass[data-tint="cobalt"][data-state="active"] .pass-face,
+.live-pass[data-tint="cobalt"][data-state="unknown"] .pass-face {
+  --foil: #93c5fd;
+  background:
+    radial-gradient(ellipse at 100% 25%, #2563eb66, transparent 58%),
+    linear-gradient(118deg, #2b3c58, #111c33 48%, #0d1629 88%, #1e3252);
+}
+.live-pass[data-tint="cobalt"] { --signal: #93c5fd; }
+.live-pass[data-tint="bronze"][data-state="active"] .pass-face,
+.live-pass[data-tint="bronze"][data-state="unknown"] .pass-face {
+  --foil: #fcd34d;
+  background:
+    radial-gradient(ellipse at 100% 25%, #b4530966, transparent 58%),
+    linear-gradient(118deg, #473628, #221811 50%, #17100c 88%, #3c2b1e);
+}
+.live-pass[data-tint="bronze"] { --signal: #fde68a; }
 .live-pass[data-state="unknown"] { --signal: #e2e8f0; }
 .live-pass[data-state="frozen"] { --signal: #d5f3ff; }
 .live-pass[data-state="frozen"] .pass-face {

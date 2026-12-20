@@ -11,9 +11,13 @@ export type ClaimStatus =
   | "REJECTED"
   | "EXPIRED";
 
+export type PassTint = "obsidian" | "cobalt" | "bronze";
+
 export interface ClaimRecord {
   id: string;
   label: string;
+  shortLabel?: string;
+  tint?: PassTint;
   asset: AssetCode;
   dailyCapUsdc: number;
   validUntilLedgersFromNow: number;
@@ -61,6 +65,8 @@ export const CreateClaimSchema = z.object({
       STELLAR_CONFIG.defaults.maxRuleNameLength,
       `Pass label must be at most ${STELLAR_CONFIG.defaults.maxRuleNameLength} characters.`
     ),
+  shortLabel: z.string().trim().max(16, "Short label must be at most 16 characters.").optional(),
+  tint: z.enum(["obsidian", "cobalt", "bronze"]).default("obsidian"),
   asset: z.enum(["XLM", "USDC"]).default("XLM"),
   dailyCapUsdc: z
     .number()
@@ -266,6 +272,8 @@ export async function createClaim(
   const record: ClaimRecord = {
     id: generateClaimId(),
     label: parsed.label,
+    shortLabel: parsed.shortLabel || undefined,
+    tint: parsed.tint,
     asset: parsed.asset,
     dailyCapUsdc: parsed.dailyCapUsdc,
     validUntilLedgersFromNow: parsed.validUntilLedgersFromNow,
