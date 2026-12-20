@@ -1,0 +1,401 @@
+import {
+  Account,
+  Address,
+  BASE_FEE,
+  Keypair,
+  Operation,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+import {
+  Ed25519Signer,
+  KNOWN_AUTH_DIGEST_SCHEMES,
+  computeEntryAuthDigest,
+  createSpendingLimitParams,
+  signAuthEntryWithSigners,
+  signerToScVal,
+} from "smart-account-kit";
+import { STELLAR_CONFIG, getAssetConfig, type AssetCode } from "./stellar-config";
+
+const SIM_SOURCE_PUBLIC_KEY = "GBLUQI3AOWNPAO5QTALPCN353A5WR24YEBRMHDHG2N4LHZBIDC2DEXY2";
+
+function hexToUint8(hex: string): Uint8Array {
+  const clean = hex.replace(/^0x/i, "").trim();
+  if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(clean)) {
+    throw new Error("Invalid hex public key.");
+  }
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    out[i / 2] = parseInt(clean.slice(i, i + 2), 16);
+  }
+  return out;
+}
+
+function base64UrlToUint8(input: string): Uint8Array {
+  const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function getAuthDigestScheme() {
+  const schemeMap = KNOWN_AUTH_DIGEST_SCHEMES as unknown as
+    | Map<string, string>
+    | Record<string, string>;
+  const scheme =
+    typeof schemeMap.get === "function"
+      ? schemeMap.get(STELLAR_CONFIG.accountWasmHash)
+      : (schemeMap as Record<string, string>)[STELLAR_CONFIG.accountWasmHash];
+  if (!scheme) {
+    throw new Error("Missing auth digest scheme for OZ v0.8.0 WASM hash.");
+  }
+  return scheme;
+}
+
+function buildAuthPayloadScVal(
+  contextRuleIds: number[],
+  signer: Parameters<typeof signerToScVal>[0],
+  signatureBytes: Uint8Array
+): xdr.ScVal {
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("context_rule_ids"),
+      val: xdr.ScVal.scvVec(contextRuleIds.map((id) => xdr.ScVal.scvU32(id))),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("signers"),
+      val: xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: signerToScVal(signer),
+          val: xdr.ScVal.scvBytes(signatureBytes),
+        }),
+      ]),
+    }),
+  ]);
+}
+
+function updateAddressCredentials(
+  entry: xdr.SorobanAuthorizationEntry,
+  signatureExpirationLedger: number,
+  signature: xdr.ScVal
+): xdr.SorobanAuthorizationEntry {
+  const cloned = xdr.SorobanAuthorizationEntry.fromXDR(entry.toXDR("base64"), "base64");
+  const creds = cloned.credentials as unknown as {
+    type?: string;
+    addressV2?: { signatureExpirationLedger: number; signature: xdr.ScVal };
+    address?: { signatureExpirationLedger: number; signature: xdr.ScVal };
+  };
+  const targetAddr = creds.addressV2 ?? creds.address;
+  if (targetAddr) {
+    targetAddr.signatureExpirationLedger = signatureExpirationLedger;
+    targetAddr.signature = signature;
+  }
+  return cloned;
+}
+
+function isAddressAuthEntry(entry: xdr.SorobanAuthorizationEntry): boolean {
+  const creds = entry.credentials as unknown as {
+    type?: string;
+    addressV2?: unknown;
+    address?: unknown;
+  };
+  return (
+    creds?.addressV2 !== undefined ||
+    creds?.address !== undefined ||
+    creds?.type === "sorobanCredentialsAddress" ||
+    creds?.type === "sorobanCredentialsAddressV2"
+  );
+}
+
+function buildExternalSignerScVal(
+  signerType: "webauthn" | "ed25519",
+  publicKeyHex: string,
+  credentialId?: string
+): xdr.ScVal {
+  const pubBytes = hexToUint8(publicKeyHex);
+  if (signerType === "webauthn") {
+    if (!credentialId) {
+      throw new Error("WebAuthn signer requires a credentialId.");
+    }
+    const credBytes = base64UrlToUint8(credentialId);
+    const keyData = new Uint8Array(pubBytes.length + credBytes.length);
+    keyData.set(pubBytes, 0);
+    keyData.set(credBytes, pubBytes.length);
+    return xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol("External"),
+      Address.fromString(STELLAR_CONFIG.contracts.webauthnVerifier).toScVal(),
+      xdr.ScVal.scvBytes(keyData),
+    ]);
+  }
+  return xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol("External"),
+    Address.fromString(STELLAR_CONFIG.contracts.ed25519Verifier).toScVal(),
+    xdr.ScVal.scvBytes(pubBytes),
+  ]);
+}
+
+async function simulateAuthEntries(
+  contractId: string,
+  functionName: string,
+  args: xdr.ScVal[]
+) {
+  const server = new rpc.Server(STELLAR_CONFIG.rpcUrl);
+  const latestLedger = (await server.getLatestLedger()).sequence;
+  const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
+    new xdr.InvokeContractArgs({
+      contractAddress: Address.fromString(contractId).toScAddress(),
+      functionName,
+      args,
+    })
+  );
+  const rawTx = new TransactionBuilder(new Account(SIM_SOURCE_PUBLIC_KEY, "1"), {
+    fee: BASE_FEE,
+    networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+  })
+    .addOperation(Operation.invokeHostFunction({ func, auth: [] }))
+    .setTimeout(60)
+    .build();
+
+  const sim = await server.simulateTransaction(rawTx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(`Simulation failed for ${functionName}: ${sim.error}`);
+  }
+  return {
+    func,
+    latestLedger,
+    authEntries: sim.result?.auth ?? [],
+  };
+}
+
+export interface SponsorResult {
+  success: boolean;
+  rejectedOnChain?: boolean;
+  hash?: string;
+  ledger?: number | null;
+  returnValueXdr?: string | null;
+  rawError?: string;
+  error?: string;
+  decodedError?: unknown;
+}
+
+async function submitToSponsor(
+  func: xdr.HostFunction,
+  signedAuth: xdr.SorobanAuthorizationEntry[]
+): Promise<SponsorResult> {
+  const res = await fetch("/api/tx/sponsor", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      funcXdr: func.toXDR("base64"),
+      authXdrs: signedAuth.map((e) => e.toXDR("base64")),
+    }),
+  });
+  const data = (await res.json()) as SponsorResult;
+  return data;
+}
+
+/**
+ * Owner-signed on-chain add_context_rule(CallContract(assetSac), SpendingLimit).
+ * Signs directly in the browser with the Owner's Ed25519 secret.
+ */
+export async function executeOwnerAddRule(input: {
+  vaultContractId: string;
+  ownerSecret: string;
+  asset: AssetCode;
+  label: string;
+  dailyCap: number;
+  spenderSignerType: "webauthn" | "ed25519";
+  spenderPublicKeyHex: string;
+  spenderCredentialId?: string;
+}): Promise<SponsorResult & { contextRuleId?: number }> {
+  const ownerKp = Keypair.fromSecret(input.ownerSecret);
+  const ownerAuthSigner = new Ed25519Signer(
+    ownerKp,
+    STELLAR_CONFIG.contracts.ed25519Verifier
+  );
+  const assetCfg = getAssetConfig(input.asset);
+  const capStroops = BigInt(Math.round(input.dailyCap * 10_000_000));
+  const slParams = createSpendingLimitParams(
+    capStroops,
+    STELLAR_CONFIG.defaults.ledgersPerDay
+  );
+
+  const contextRuleType = xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol("CallContract"),
+    Address.fromString(assetCfg.sac).toScVal(),
+  ]);
+  const spenderScVal = buildExternalSignerScVal(
+    input.spenderSignerType,
+    input.spenderPublicKeyHex,
+    input.spenderCredentialId
+  );
+  const policiesScVal = xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: Address.fromString(STELLAR_CONFIG.contracts.spendingLimit).toScVal(),
+      val: xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("period_ledgers"),
+          val: nativeToScVal(slParams.period_ledgers, { type: "u32" }),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("spending_limit"),
+          val: nativeToScVal(slParams.spending_limit, { type: "i128" }),
+        }),
+      ]),
+    }),
+  ]);
+
+  const ruleName = input.label.trim().slice(0, STELLAR_CONFIG.defaults.maxRuleNameLength);
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    input.vaultContractId,
+    "add_context_rule",
+    [
+      contextRuleType,
+      xdr.ScVal.scvString(ruleName),
+      xdr.ScVal.scvVoid(),
+      xdr.ScVal.scvVec([spenderScVal]),
+      policiesScVal,
+    ]
+  );
+
+  const authDigestScheme = getAuthDigestScheme();
+  const expiration = latestLedger + 120;
+  const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
+
+  for (const entry of authEntries) {
+    if (isAddressAuthEntry(entry)) {
+      const { authDigest } = computeEntryAuthDigest(
+        STELLAR_CONFIG.networkPassphrase,
+        entry,
+        expiration,
+        [0],
+        authDigestScheme as never
+      );
+      const sigBytes = await ownerAuthSigner.signAuthDigest(authDigest);
+      const payload = buildAuthPayloadScVal([0], ownerAuthSigner.signer, sigBytes);
+      signedAuth.push(updateAddressCredentials(entry, expiration, payload));
+    } else {
+      signedAuth.push(entry);
+    }
+  }
+
+  const sponsored = await submitToSponsor(func, signedAuth);
+  let contextRuleId: number | undefined;
+  if (sponsored.success && sponsored.returnValueXdr) {
+    try {
+      const decoded = scValToNative(
+        xdr.ScVal.fromXDR(sponsored.returnValueXdr, "base64")
+      ) as { id?: number } | number;
+      if (typeof decoded === "number") {
+        contextRuleId = decoded;
+      } else if (decoded && typeof decoded.id === "number") {
+        contextRuleId = decoded.id;
+      }
+    } catch {
+      // Caller can fallback to reading context_rules_count - 1
+    }
+  }
+  return { ...sponsored, contextRuleId };
+}
+
+/**
+ * Owner-signed on-chain remove_context_rule(contextRuleId) to Freeze/Revoke a pass.
+ */
+export async function executeOwnerRemoveRule(input: {
+  vaultContractId: string;
+  ownerSecret: string;
+  contextRuleId: number;
+}): Promise<SponsorResult> {
+  const ownerKp = Keypair.fromSecret(input.ownerSecret);
+  const ownerAuthSigner = new Ed25519Signer(
+    ownerKp,
+    STELLAR_CONFIG.contracts.ed25519Verifier
+  );
+
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    input.vaultContractId,
+    "remove_context_rule",
+    [nativeToScVal(input.contextRuleId, { type: "u32" })]
+  );
+
+  const authDigestScheme = getAuthDigestScheme();
+  const expiration = latestLedger + 120;
+  const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
+
+  for (const entry of authEntries) {
+    if (isAddressAuthEntry(entry)) {
+      const { authDigest } = computeEntryAuthDigest(
+        STELLAR_CONFIG.networkPassphrase,
+        entry,
+        expiration,
+        [0],
+        authDigestScheme as never
+      );
+      const sigBytes = await ownerAuthSigner.signAuthDigest(authDigest);
+      const payload = buildAuthPayloadScVal([0], ownerAuthSigner.signer, sigBytes);
+      signedAuth.push(updateAddressCredentials(entry, expiration, payload));
+    } else {
+      signedAuth.push(entry);
+    }
+  }
+
+  return submitToSponsor(func, signedAuth);
+}
+
+/**
+ * Spender-signed on-chain asset transfer (XLM or USDC SAC) governed by SpendingLimit.
+ * Signs directly in the browser with the Spender's own Ed25519 secret.
+ */
+export async function executeSpenderTransfer(input: {
+  vaultContractId: string;
+  contextRuleId: number;
+  asset: AssetCode;
+  destination: string;
+  amount: number;
+  spenderSecret: string;
+}): Promise<SponsorResult> {
+  const spenderKp = Keypair.fromSecret(input.spenderSecret);
+  const spenderAuthSigner = new Ed25519Signer(
+    spenderKp,
+    STELLAR_CONFIG.contracts.ed25519Verifier
+  );
+  const assetCfg = getAssetConfig(input.asset);
+  const amountStroops = BigInt(Math.round(input.amount * 10_000_000));
+
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    assetCfg.sac,
+    "transfer",
+    [
+      Address.fromString(input.vaultContractId).toScVal(),
+      Address.fromString(input.destination).toScVal(),
+      nativeToScVal(amountStroops, { type: "i128" }),
+    ]
+  );
+
+  const authDigestScheme = getAuthDigestScheme();
+  const expiration = latestLedger + 120;
+  const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
+
+  for (const entry of authEntries) {
+    if (isAddressAuthEntry(entry)) {
+      const signed = await signAuthEntryWithSigners(entry, [spenderAuthSigner], {
+        networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+        authDigestScheme: authDigestScheme as never,
+        contextRuleIds: [input.contextRuleId],
+        expiration,
+      });
+      signedAuth.push(signed);
+    } else {
+      signedAuth.push(entry);
+    }
+  }
+
+  return submitToSponsor(func, signedAuth);
+}

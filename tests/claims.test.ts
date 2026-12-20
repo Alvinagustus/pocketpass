@@ -41,10 +41,11 @@ describe("2-Step Claim Handshake state machine", () => {
   it("walks PENDING_CLAIM -> PENDING_APPROVAL -> APPROVED and burns invite", async () => {
     const t0 = 1_700_000_000_000;
     const created = await createClaim(
-      { label: "Ibu's Weekly Allowance", dailyCapUsdc: 50 },
+      { label: "Ibu Weekly Pass", asset: "USDC", dailyCapUsdc: 50 },
       t0
     );
     expect(created.status).toBe("PENDING_CLAIM");
+    expect(created.asset).toBe("USDC");
     expect(created.expiresAt).toBe(t0 + CLAIM_TTL_MS);
 
     const pendingApproval = await submitClaim(
@@ -80,6 +81,15 @@ describe("2-Step Claim Handshake state machine", () => {
     await expect(
       resolveClaim(created.id, { action: "reject" }, t0 + 4000)
     ).rejects.toMatchObject({ code: "ALREADY_BURNED" });
+
+    // Owner on-chain freeze records freezeTxHash without unburning invite
+    const frozen = await resolveClaim(
+      created.id,
+      { action: "freeze", txHash: "b".repeat(64) },
+      t0 + 5000
+    );
+    expect(frozen.frozen).toBe(true);
+    expect(frozen.freezeTxHash).toBe("b".repeat(64));
   });
 
   it("blocks Owner approval before recipient submits a passkey", async () => {

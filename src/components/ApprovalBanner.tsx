@@ -33,14 +33,14 @@ export function ApprovalBanner({
                 2-Step Approval Required
               </div>
               <h3 className="text-base font-semibold text-slate-900">
-                {claim.label} ({claim.dailyCapUsdc} USDC/day)
+                {claim.label} ({claim.dailyCapUsdc} {claim.asset ?? "XLM"}/day)
               </h3>
               <p className="text-sm text-slate-700">
                 Device:{" "}
                 <span className="font-medium text-slate-900">
                   {claim.deviceLabel ?? "Unknown device"}
                 </span>{" "}
-                · Key{" "}
+                · {claim.signerType ?? "ed25519"} · Key{" "}
                 <span className="font-mono text-xs text-slate-600">
                   {claim.keyFingerprint ?? "pending"}
                 </span>
@@ -65,7 +65,7 @@ export function ApprovalBanner({
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50"
             >
               <Check className="h-4 w-4" />
-              Approve &amp; Add Rule
+              {busyId === claim.id ? "Signing On-Chain..." : "Approve On-Chain"}
             </button>
             <button
               type="button"

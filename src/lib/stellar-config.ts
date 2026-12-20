@@ -1,9 +1,12 @@
+export type AssetCode = "XLM" | "USDC";
+
 export const STELLAR_CONFIG = {
   network: "testnet" as const,
   networkPassphrase: "Test SDF Network ; September 2015",
   rpcUrl: "https://soroban-testnet.stellar.org",
   horizonUrl: "https://horizon-testnet.stellar.org",
   friendbotUrl: "https://friendbot.stellar.org",
+  circleFaucetUrl: "https://faucet.circle.com/",
   relayerBaseUrl: "https://channels.openzeppelin.com/testnet",
   relayerKeygenUrl: "https://channels.openzeppelin.com/testnet/gen",
   explorerBaseUrl: "https://stellar.expert/explorer/testnet",
@@ -15,6 +18,7 @@ export const STELLAR_CONFIG = {
     threshold: "CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S",
     webauthnVerifier: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
     ed25519Verifier: "CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4",
+    nativeXlmSac: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
     usdcSac: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     usdcIssuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
     cctpTokenMessengerMinter:
@@ -26,10 +30,43 @@ export const STELLAR_CONFIG = {
     usdcDecimals: 7,
     approxLedgerSeconds: 5,
     ledgersPerDay: 17280,
-    minPassCapUsdc: 10,
+    minPassCapUsdc: 0.1,
     maxPassCapUsdc: 250,
+    maxRuleNameLength: 20,
   },
 } as const;
+
+export const SUPPORTED_ASSETS: Record<
+  AssetCode,
+  {
+    code: AssetCode;
+    label: string;
+    sac: string;
+    decimals: number;
+    issuer?: string;
+    faucetUrl: string;
+  }
+> = {
+  XLM: {
+    code: "XLM",
+    label: "Native XLM",
+    sac: STELLAR_CONFIG.contracts.nativeXlmSac,
+    decimals: 7,
+    faucetUrl: STELLAR_CONFIG.friendbotUrl,
+  },
+  USDC: {
+    code: "USDC",
+    label: "Testnet USDC",
+    sac: STELLAR_CONFIG.contracts.usdcSac,
+    decimals: 7,
+    issuer: STELLAR_CONFIG.contracts.usdcIssuer,
+    faucetUrl: STELLAR_CONFIG.circleFaucetUrl,
+  },
+};
+
+export function getAssetConfig(asset: AssetCode = "XLM") {
+  return SUPPORTED_ASSETS[asset] ?? SUPPORTED_ASSETS.XLM;
+}
 
 export function getExplorerTxUrl(hash: string): string {
   return `${STELLAR_CONFIG.explorerBaseUrl}/tx/${encodeURIComponent(hash)}`;

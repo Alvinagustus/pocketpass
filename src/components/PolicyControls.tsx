@@ -1,35 +1,46 @@
 "use client";
 
 import { useState } from "react";
-import { Code2, RefreshCw, Snowflake, Unlock } from "lucide-react";
-import { STELLAR_CONFIG } from "@/lib/stellar-config";
-import type { ContextRuleAuditSnapshot } from "@/lib/smart-account";
+import { Code2, ExternalLink, Loader2, ShieldCheck, Snowflake } from "lucide-react";
+import { STELLAR_CONFIG, getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
 
 interface PolicyControlsProps {
-  dailyCapUsdc: number;
+  asset: AssetCode;
+  dailyCap: number;
+  ruleId: number | null;
+  ruleActive: boolean;
   frozen: boolean;
-  expiryHours: number;
-  auditSnapshot: ContextRuleAuditSnapshot;
-  onCapChange: (cap: number) => void;
-  onToggleFreeze: () => void;
-  onRenewExpiry: () => void;
+  freezeBusy: boolean;
+  freezeTxHash?: string;
+  auditSnapshot: Record<string, unknown>;
+  canFreezeOnChain: boolean;
+  onFreezeOnChain: () => void;
 }
 
 export function PolicyControls({
-  dailyCapUsdc,
+  asset,
+  dailyCap,
+  ruleId,
+  ruleActive,
   frozen,
-  expiryHours,
+  freezeBusy,
+  freezeTxHash,
   auditSnapshot,
-  onCapChange,
-  onToggleFreeze,
-  onRenewExpiry,
+  canFreezeOnChain,
+  onFreezeOnChain,
 }: PolicyControlsProps) {
   const [showAudit, setShowAudit] = useState(false);
 
   return (
     <div className="rounded-2xl border border-[#ddd9cf] bg-white p-5 shadow-xs">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-slate-900">Owner Policy Controls</h3>
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">On-Chain Policy Controls</h3>
+          <p className="text-xs text-slate-500">
+            Rule #{ruleId ?? "none"} · {dailyCap} {asset}/day ·{" "}
+            {STELLAR_CONFIG.defaults.ledgersPerDay.toLocaleString()} ledgers/period
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => setShowAudit((prev) => !prev)}
@@ -40,59 +51,52 @@ export function PolicyControls({
         </button>
       </div>
 
-      <div className="mt-4">
-        <div className="flex items-center justify-between text-sm">
-          <label htmlFor="cap-slider" className="text-slate-600">
-            Daily USDC cap
-          </label>
-          <span className="font-mono font-semibold text-slate-900">
-            {dailyCapUsdc} USDC
-          </span>
-        </div>
-        <input
-          id="cap-slider"
-          type="range"
-          min={STELLAR_CONFIG.defaults.minPassCapUsdc}
-          max={STELLAR_CONFIG.defaults.maxPassCapUsdc}
-          step={5}
-          value={dailyCapUsdc}
-          onChange={(e) => onCapChange(Number(e.target.value))}
-          className="mt-2 h-2 w-full cursor-pointer accent-teal-700"
-        />
-        <div className="mt-1 flex justify-between text-[11px] text-slate-500">
-          <span>{STELLAR_CONFIG.defaults.minPassCapUsdc} USDC</span>
-          <span>{STELLAR_CONFIG.defaults.ledgersPerDay.toLocaleString()} ledgers/day</span>
-          <span>{STELLAR_CONFIG.defaults.maxPassCapUsdc} USDC</span>
-        </div>
-      </div>
-
-      <div className="mt-5 flex flex-wrap gap-2.5">
-        <button
-          type="button"
-          onClick={onToggleFreeze}
-          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition ${
-            frozen
-              ? "bg-teal-700 text-white hover:bg-teal-800"
-              : "bg-slate-900 text-white hover:bg-slate-800"
-          }`}
-        >
-          {frozen ? (
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eceae3] bg-[#faf9f6] p-3">
+        <div className="flex items-center gap-2 text-xs font-semibold">
+          {ruleActive && !frozen ? (
             <>
-              <Unlock className="h-4 w-4" /> Unfreeze Pass
+              <ShieldCheck className="h-4 w-4 text-teal-700" />
+              <span className="text-teal-900">Active On-Chain ContextRule</span>
             </>
           ) : (
             <>
-              <Snowflake className="h-4 w-4" /> Freeze Pass
+              <Snowflake className="h-4 w-4 text-rose-700" />
+              <span className="text-rose-900">Revoked / Frozen On-Chain</span>
             </>
           )}
-        </button>
+        </div>
+
+        {freezeTxHash && (
+          <a
+            href={getExplorerTxUrl(freezeTxHash)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-700 underline hover:text-rose-900"
+          >
+            Freeze TX <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2.5">
         <button
           type="button"
-          onClick={onRenewExpiry}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#ddd9cf] bg-[#f5f4f0] px-4 py-2 text-sm font-medium text-slate-800 transition hover:bg-[#eceae3]"
+          disabled={!canFreezeOnChain || frozen || freezeBusy}
+          onClick={onFreezeOnChain}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <RefreshCw className="h-4 w-4" /> Renew ({expiryHours}h)
+          {freezeBusy ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Snowflake className="h-4 w-4" />
+          )}
+          {frozen ? "Pass Frozen On-Chain" : "Freeze Pass (remove_context_rule)"}
         </button>
+        {!canFreezeOnChain && !frozen && (
+          <span className="text-xs text-slate-500">
+            Select an active pass issued by your connected Owner Vault to revoke it on-chain.
+          </span>
+        )}
       </div>
 
       {showAudit && (

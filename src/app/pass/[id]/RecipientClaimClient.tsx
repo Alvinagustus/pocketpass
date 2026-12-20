@@ -2,15 +2,18 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { Keypair } from "@stellar/stellar-sdk";
 import {
   ArrowLeft,
   CheckCircle2,
+  ExternalLink,
   Fingerprint,
   KeyRound,
   ShieldAlert,
   XCircle,
 } from "lucide-react";
 import type { ClaimRecord } from "@/lib/claims";
+import { getExplorerTxUrl } from "@/lib/stellar-config";
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
@@ -27,7 +30,7 @@ export default function RecipientClaimPage({
   const [claim, setClaim] = useState<ClaimRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [deviceLabel, setDeviceLabel] = useState("Android Chrome");
+  const [deviceLabel, setDeviceLabel] = useState("My Travel Device");
   const [submitting, setSubmitting] = useState(false);
 
   const fetchClaim = useCallback(async () => {
@@ -54,7 +57,11 @@ export default function RecipientClaimPage({
     return () => clearInterval(timer);
   }, [fetchClaim]);
 
-  async function submitPublicKey(publicKey: string, credentialId?: string) {
+  async function submitPublicKey(input: {
+    signerType: "webauthn" | "ed25519";
+    publicKey: string;
+    credentialId?: string;
+  }) {
     setSubmitting(true);
     setError(null);
     try {
@@ -62,8 +69,9 @@ export default function RecipientClaimPage({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          publicKey,
-          credentialId,
+          signerType: input.signerType,
+          publicKey: input.publicKey,
+          credentialId: input.credentialId,
           deviceLabel: deviceLabel.trim() || "Secondary Device",
         }),
       });
@@ -113,7 +121,23 @@ export default function RecipientClaimPage({
       const response = credential.response as AuthenticatorAttestationResponse;
       const spki = response.getPublicKey?.();
       const pubBytes = spki ? new Uint8Array(spki) : new Uint8Array(credential.rawId);
-      await submitPublicKey(bytesToHex(pubBytes), credential.id);
+      const publicKeyHex = bytesToHex(pubBytes);
+
+      localStorage.setItem(
+        `pocketpass:spender:${id}`,
+        JSON.stringify({
+          signerType: "webauthn",
+          publicKeyHex,
+          credentialId: credential.id,
+          deviceLabel: deviceLabel.trim() || "Secondary Device",
+        })
+      );
+
+      await submitPublicKey({
+        signerType: "webauthn",
+        publicKey: publicKeyHex,
+        credentialId: credential.id,
+      });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not create WebAuthn passkey."
@@ -122,9 +146,31 @@ export default function RecipientClaimPage({
   }
 
   async function handleDemoEd25519() {
-    const demoBytes = crypto.getRandomValues(new Uint8Array(32));
-    await submitPublicKey(bytesToHex(demoBytes), `demo-ed25519-${id.slice(0, 8)}`);
+    const kp = Keypair.random();
+    const publicKeyHex = bytesToHex(kp.rawPublicKey());
+    const credentialId = `ed25519-${kp.publicKey().slice(0, 10)}`;
+
+    // Store private key ONLY in the recipient's browser localStorage. Never sent to server.
+    localStorage.setItem(
+      `pocketpass:spender:${id}`,
+      JSON.stringify({
+        signerType: "ed25519",
+        secret: kp.secret(),
+        publicKey: kp.publicKey(),
+        publicKeyHex,
+        credentialId,
+        deviceLabel: deviceLabel.trim() || "Secondary Device",
+      })
+    );
+
+    await submitPublicKey({
+      signerType: "ed25519",
+      publicKey: publicKeyHex,
+      credentialId,
+    });
   }
+
+  const asset = claim?.asset ?? "XLM";
 
   return (
     <main className="mx-auto min-h-screen max-w-lg px-4 py-12">
@@ -148,12 +194,15 @@ export default function RecipientClaimPage({
           <div className="space-y-5">
             <div>
               <p className="text-xs font-semibold tracking-wider text-teal-800 uppercase">
-                2-Step Passkey Claim
+                2-Step Passkey Claim ({asset})
               </p>
               <h1 className="mt-1 text-2xl font-bold text-slate-900">{claim.label}</h1>
               <p className="mt-1 text-sm text-slate-600">
-                Daily cap: <span className="font-mono font-semibold">{claim.dailyCapUsdc} USDC</span> · Status:{" "}
-                <span className="font-semibold text-slate-900">{claim.status}</span>
+                Daily cap:{" "}
+                <span className="font-mono font-semibold">
+                  {claim.dailyCapUsdc} {asset}
+                </span>{" "}
+                · Status: <span className="font-semibold text-slate-900">{claim.status}</span>
               </p>
             </div>
 
@@ -164,7 +213,7 @@ export default function RecipientClaimPage({
                   <input
                     value={deviceLabel}
                     onChange={(e) => setDeviceLabel(e.target.value)}
-                    placeholder="Android Chrome"
+                    placeholder="My Travel Device"
                     className="mt-1 w-full rounded-xl border border-[#ddd9cf] px-3 py-2 text-sm outline-none focus:border-teal-700"
                   />
                 </div>
@@ -175,7 +224,7 @@ export default function RecipientClaimPage({
                   className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50"
                 >
                   <Fingerprint className="h-4 w-4" />
-                  Create WebAuthn Passkey
+                  Create WebAuthn Passkey (P-256)
                 </button>
                 <button
                   type="button"
@@ -184,11 +233,11 @@ export default function RecipientClaimPage({
                   className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#ddd9cf] bg-[#f5f4f0] px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-[#eceae3] disabled:opacity-50"
                 >
                   <KeyRound className="h-4 w-4" />
-                  Use Demo Ed25519 Spender Key
+                  Generate Local Ed25519 Spender Key
                 </button>
                 {error && <p className="text-xs font-medium text-rose-700">{error}</p>}
                 <p className="text-xs text-slate-500">
-                  This invite holds zero spending power until the Owner verifies your 4-digit SAS code and approves on-chain.
+                  Your private key stays strictly in this browser/authenticator. This invite holds zero spending power until the Owner verifies your 4-digit SAS code and signs <code className="font-mono">add_context_rule</code> on-chain.
                 </p>
               </div>
             )}
@@ -196,7 +245,7 @@ export default function RecipientClaimPage({
             {claim.status === "PENDING_APPROVAL" && (
               <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-center">
                 <p className="text-xs font-semibold tracking-wider text-amber-800 uppercase">
-                  Waiting for Owner Approval
+                  Waiting for Owner On-Chain Approval
                 </p>
                 <p className="mt-2 text-sm text-slate-700">
                   Share this 4-digit SAS verification code with the Owner:
@@ -205,18 +254,42 @@ export default function RecipientClaimPage({
                   {claim.sasCode}
                 </p>
                 <p className="mt-3 font-mono text-[11px] text-slate-500">
-                  {claim.deviceLabel} · {claim.keyFingerprint}
+                  {claim.deviceLabel} · {claim.signerType ?? "ed25519"} · {claim.keyFingerprint}
                 </p>
               </div>
             )}
 
             {claim.status === "APPROVED" && (
-              <div className="space-y-2 rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center">
+              <div className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center">
                 <CheckCircle2 className="mx-auto h-9 w-9 text-teal-700" />
-                <h2 className="text-base font-semibold text-teal-950">Pass Approved &amp; Invite Burned</h2>
+                <h2 className="text-base font-semibold text-teal-950">
+                  Pass Approved On-Chain &amp; Invite Burned
+                </h2>
                 <p className="text-sm text-teal-900">
-                  Your device key is now authorized within {claim.dailyCapUsdc} USDC/day. This one-time invite link is permanently disabled.
+                  Your device key is authorized for up to{" "}
+                  <span className="font-mono font-semibold">
+                    {claim.dailyCapUsdc} {asset}/day
+                  </span>{" "}
+                  (Rule #{claim.contextRuleId ?? "?"}). This one-time invite link is permanently disabled.
                 </p>
+                {claim.txHash && (
+                  <a
+                    href={getExplorerTxUrl(claim.txHash)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-teal-800 underline hover:text-teal-950"
+                  >
+                    View add_context_rule TX on Stellar Expert <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+                <div className="pt-2">
+                  <Link
+                    href={`/?tab=spender&pass=${encodeURIComponent(claim.id)}`}
+                    className="inline-flex w-full items-center justify-center rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
+                  >
+                    Open Spender View
+                  </Link>
+                </div>
               </div>
             )}
 

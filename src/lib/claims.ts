@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { STELLAR_CONFIG } from "./stellar-config";
+import { STELLAR_CONFIG, type AssetCode } from "./stellar-config";
 
 export const CLAIM_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -14,26 +14,40 @@ export type ClaimStatus =
 export interface ClaimRecord {
   id: string;
   label: string;
+  asset: AssetCode;
   dailyCapUsdc: number;
   validUntilLedgersFromNow: number;
   status: ClaimStatus;
   createdAt: number;
   expiresAt: number;
   // Set in PENDING_APPROVAL (public data only, never private keys)
+  signerType?: "webauthn" | "ed25519";
   publicKey?: string;
   credentialId?: string;
   deviceLabel?: string;
   sasCode?: string;
   keyFingerprint?: string;
   submittedAt?: number;
-  // Set when finalized/burned
+  // Set when finalized/burned on-chain
   resolvedAt?: number;
+  vaultContractId?: string;
   contextRuleId?: number;
   txHash?: string;
+  // Set when Owner executes real remove_context_rule on-chain
+  frozen?: boolean;
+  freezeTxHash?: string;
 }
 
 export const CreateClaimSchema = z.object({
-  label: z.string().trim().min(1, "Pass label is required.").max(64),
+  label: z
+    .string()
+    .trim()
+    .min(1, "Pass label is required.")
+    .max(
+      STELLAR_CONFIG.defaults.maxRuleNameLength,
+      `Pass label must be at most ${STELLAR_CONFIG.defaults.maxRuleNameLength} characters (on-chain ContextRule limit).`
+    ),
+  asset: z.enum(["XLM", "USDC"]).default("XLM"),
   dailyCapUsdc: z
     .number()
     .finite()
@@ -48,6 +62,7 @@ export const CreateClaimSchema = z.object({
 });
 
 export const SubmitClaimSchema = z.object({
+  signerType: z.enum(["webauthn", "ed25519"]).default("ed25519"),
   publicKey: z.string().trim().min(16, "Public key is required.").max(256),
   credentialId: z.string().trim().min(1).max(256).optional(),
   deviceLabel: z.string().trim().min(1, "Device label is required.").max(64),
@@ -56,11 +71,16 @@ export const SubmitClaimSchema = z.object({
 export const ResolveClaimSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("approve"),
+    vaultContractId: z.string().trim().min(16).max(64).optional(),
     contextRuleId: z.number().int().nonnegative().optional(),
     txHash: z.string().trim().min(16).max(128).optional(),
   }),
   z.object({
     action: z.literal("reject"),
+  }),
+  z.object({
+    action: z.literal("freeze"),
+    txHash: z.string().trim().min(16).max(128),
   }),
 ]);
 
@@ -150,7 +170,10 @@ async function readRecord(id: string): Promise<ClaimRecord | null> {
 
 async function writeRecord(record: ClaimRecord): Promise<void> {
   if (hasUpstash()) {
-    const ttlSeconds = Math.max(60, Math.ceil((record.expiresAt - Date.now()) / 1000));
+    const ttlSeconds =
+      record.status === "APPROVED"
+        ? 7 * 24 * 60 * 60
+        : Math.max(60, Math.ceil((record.expiresAt - Date.now()) / 1000));
     await upstashCommand([
       "SET",
       `${REDIS_PREFIX}${record.id}`,
@@ -175,6 +198,7 @@ export async function createClaim(
   const record: ClaimRecord = {
     id: generateClaimId(),
     label: parsed.label,
+    asset: parsed.asset,
     dailyCapUsdc: parsed.dailyCapUsdc,
     validUntilLedgersFromNow: parsed.validUntilLedgersFromNow,
     status: "PENDING_CLAIM",
@@ -238,6 +262,7 @@ export async function submitClaim(
   const updated: ClaimRecord = {
     ...current,
     status: "PENDING_APPROVAL",
+    signerType: parsed.signerType,
     publicKey: parsed.publicKey,
     credentialId: parsed.credentialId,
     deviceLabel: parsed.deviceLabel,
@@ -261,6 +286,23 @@ export async function resolveClaim(
   if (current.status === "EXPIRED") {
     throw new ClaimError("EXPIRED", "Claim invite has expired.", 410);
   }
+  const parsed = ResolveClaimSchema.parse(input);
+  if (parsed.action === "freeze") {
+    if (current.status !== "APPROVED") {
+      throw new ClaimError(
+        "INVALID_STATE",
+        "Only an approved pass can be frozen on-chain.",
+        409
+      );
+    }
+    const frozenRecord: ClaimRecord = {
+      ...current,
+      frozen: true,
+      freezeTxHash: parsed.txHash,
+    };
+    await writeRecord(frozenRecord);
+    return frozenRecord;
+  }
   if (current.status === "APPROVED" || current.status === "REJECTED") {
     throw new ClaimError(
       "ALREADY_BURNED",
@@ -269,7 +311,6 @@ export async function resolveClaim(
     );
   }
 
-  const parsed = ResolveClaimSchema.parse(input);
   if (parsed.action === "approve") {
     if (current.status !== "PENDING_APPROVAL") {
       throw new ClaimError(
@@ -282,6 +323,7 @@ export async function resolveClaim(
       ...current,
       status: "APPROVED",
       resolvedAt: now,
+      vaultContractId: parsed.vaultContractId,
       contextRuleId: parsed.contextRuleId,
       txHash: parsed.txHash,
     };
