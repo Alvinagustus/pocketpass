@@ -181,7 +181,17 @@ function HowItWorks() {
   );
 }
 
-function Welcome({ deploying, onCreate }: { deploying: boolean; onCreate: () => void }) {
+function Welcome({
+  deploying,
+  hasVault,
+  onCreate,
+  onOpenStudio,
+}: {
+  deploying: boolean;
+  hasVault: boolean;
+  onCreate: () => void;
+  onOpenStudio: () => void;
+}) {
   return (
     <>
       <section className="welcome">
@@ -193,11 +203,19 @@ function Welcome({ deploying, onCreate }: { deploying: boolean; onCreate: () => 
           <p className="max-w-[27rem] text-base leading-relaxed text-slate-600 max-md:mx-auto lg:text-lg">
             Let someone spend XLM or USDC from your vault. You set the daily limit and can freeze their pass anytime.
           </p>
-          <button type="button" disabled={deploying} onClick={onCreate} className="action primary group mt-6 min-h-14 gap-3 px-6 text-base sm:mt-8">
-            {deploying ? <Loader2 className="animate-spin" /> : <Fingerprint className="size-5" />}
-            {deploying ? "Creating vault..." : "Create Owner Vault"}
-            <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
-          </button>
+          {hasVault ? (
+            <button type="button" onClick={onOpenStudio} className="action primary group mt-6 min-h-14 gap-3 px-6 text-base sm:mt-8">
+              <CreditCard className="size-5" />
+              Open Owner Studio
+              <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
+            </button>
+          ) : (
+            <button type="button" disabled={deploying} onClick={onCreate} className="action primary group mt-6 min-h-14 gap-3 px-6 text-base sm:mt-8">
+              {deploying ? <Loader2 className="animate-spin" /> : <Fingerprint className="size-5" />}
+              {deploying ? "Creating vault..." : "Create Owner Vault"}
+              <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
+            </button>
+          )}
         </div>
         <PassPreview />
       </section>
@@ -224,6 +242,7 @@ function SpenderEmpty() {
 function CardStudioInner() {
   const searchParams = useSearchParams();
   const [tab, setTab] = useState<ActiveTab>("owner");
+  const [showHome, setShowHome] = useState(false);
   const [ownerVault, setOwnerVault] = useState<OwnerVault | null>(null);
   const [deployingVault, setDeployingVault] = useState(false);
   const [fundingVault, setFundingVault] = useState(false);
@@ -988,12 +1007,19 @@ function CardStudioInner() {
   return (
     <main className="studio">
       <header className="studio-header">
-        <PocketPassBrand />
+        <button
+          type="button"
+          onClick={() => setShowHome(true)}
+          aria-label="PocketPass home"
+          className="cursor-pointer justify-self-start text-left transition-opacity hover:opacity-80"
+        >
+          <PocketPassBrand />
+        </button>
         <nav aria-label="Pass view" className="switcher max-md:col-span-full max-md:row-start-2">
-          <button type="button" onClick={() => setTab("owner")} aria-pressed={isOwner}>
+          <button type="button" onClick={() => { setShowHome(false); setTab("owner"); }} aria-pressed={!showHome && isOwner}>
             <CreditCard /> Owner Card Studio
           </button>
-          <button type="button" onClick={() => setTab("spender")} aria-pressed={!isOwner}>
+          <button type="button" onClick={() => { setShowHome(false); setTab("spender"); }} aria-pressed={!showHome && !isOwner}>
             <Wallet /> Spender View
             {spenderPasses.length > 0 && <span className="font-mono">({spenderPasses.length})</span>}
           </button>
@@ -1003,7 +1029,7 @@ function CardStudioInner() {
         </span>
       </header>
 
-      {isOwner && ownerVault && (
+      {!showHome && isOwner && ownerVault && (
         <ApprovalBanner
           claims={claims.filter((c) => c.vaultContractId === ownerVault.contractId)}
           busyId={busyClaimId}
@@ -1024,10 +1050,20 @@ function CardStudioInner() {
         </div>
       )}
 
-      {isOwner && !ownerVault && <Welcome deploying={deployingVault} onCreate={handleDeployOwnerVault} />}
-      {!isOwner && !selectedPass && <SpenderEmpty />}
+      {(showHome || (isOwner && !ownerVault)) && (
+        <Welcome
+          deploying={deployingVault}
+          hasVault={Boolean(ownerVault)}
+          onCreate={handleDeployOwnerVault}
+          onOpenStudio={() => {
+            setShowHome(false);
+            setTab("owner");
+          }}
+        />
+      )}
+      {!showHome && !isOwner && !selectedPass && <SpenderEmpty />}
 
-      {activeContractId && (
+      {!showHome && activeContractId && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div>
