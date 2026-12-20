@@ -1,6 +1,8 @@
 {
   "network": "testnet",
   "rpcUrl": "https://soroban-testnet.stellar.org",
+  "horizonUrl": "https://horizon-testnet.stellar.org",
+  "liveUrl": "https://pocketpass-delta.vercel.app",
   "sdkVersions": {
     "smartAccountKit": "0.11.1",
     "smartAccountKitBindings": "0.6.0",
@@ -10,20 +12,33 @@
     "spendingLimit": "CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5",
     "weightedThreshold": "CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE",
     "threshold": "CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S",
+    "webauthnVerifier": "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+    "ed25519Verifier": "CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4",
+    "nativeXlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
     "usdcSac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
     "cctpTokenMessengerMinter": "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
     "cctpForwarder": "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ"
   },
   "demoSmartAccountId": "CB6C555HBPU4WDSBPSOJZG2KG4KLG6GRY5H4OOHRO5INV37DOYXTRMUT",
+  "verifiedHardwarePasskeyDemo": {
+    "ownerVaultContractId": "CAVBF4GCGQEHN2SPOGATCJ5Y3RQYZSSCHKQMK6765P3G6BWRUXC24A5J",
+    "recipientContractId": "CBOG7X7FRJ2KFINWRFTMMNBAXGRYDBWEVLC4RG7JHG2LFMDAZPRB6UWU",
+    "asset": "XLM (Native SAC)",
+    "dailyCapXlm": 3,
+    "spenderDevice": "Android Chrome (WebAuthn P-256 Passkey)",
+    "approvedSpendTx": "88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7",
+    "approvedSpendLedger": 6351076,
+    "approvedSpendAmount": "0.5000000"
+  },
   "txHashes": {
     "deploy": "146dcc1843977e43ec5c897a5a72a9449307533b1cd615377fa23b65ca2cbf41",
     "fundSmartAccount": "f7aca48e066bf75d1740625716322cd907eddae50692fa42e8f17f5462178e64",
     "addSpendingLimitRule": "0edfc30e99ae2216ec68d84a7a2b1371a26026b3b5dea9298d5a3bac24155cb4",
-    "approvedSpend": null,
-    "rejectedOverspendDiagnostic": "HostError: Error(Auth, InvalidAction)",
-    "rejectedOverspendDecoded": null,
-    "rejectedOverspendCode": null
+    "approvedSpend": "88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7",
+    "twoPartyEd25519Approval": "4f047a7416aa2e990a99b4be35a8852391169e07d575262fa84d443b0862f461",
+    "twoPartyEd25519Spend": "8e311576a74c4a07d00e783e9c9a75c9439234e90b534507dc78cc8cb256bb2a",
+    "rejectedOverspendDiagnostic": "HostError: Error(Auth, InvalidAction)"
   },
-  "proofAsset": "Native XLM SAC (CDLZFC...GCYSC) because Friendbot funds XLM, not Circle Testnet USDC"
+  "proofAsset": "Native XLM SAC (CDLZFC...GCYSC) funded directly via SDF Friendbot; USDC SAC (CBIELTK6...QDAM) is supported for accounts funded with Testnet USDC."
 }

@@ -112,9 +112,20 @@ export function TactileCard({
         <div className="relative mt-8">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="text-xs text-slate-400">Remaining today</p>
+              <p className="text-xs text-slate-400">
+                {frozen ? "Pass status" : "Remaining today"}
+              </p>
               <p className="mt-1 font-mono text-3xl font-semibold tracking-tight sm:text-4xl">
-                {remaining} <span className="text-base font-medium text-slate-300">{assetUnit}</span>
+                {frozen ? (
+                  <>
+                    0 <span className="text-base font-medium text-sky-200">{assetUnit} (Frozen)</span>
+                  </>
+                ) : (
+                  <>
+                    {remaining}{" "}
+                    <span className="text-base font-medium text-slate-300">{assetUnit}</span>
+                  </>
+                )}
               </p>
             </div>
             <div className="text-right">
