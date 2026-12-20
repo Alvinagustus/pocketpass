@@ -71,7 +71,7 @@ interface LiveChainState {
 }
 
 const OWNER_STORAGE_KEY = "pocketpass:owner-vault";
-const DEFAULT_RECIPIENT = STELLAR_CONFIG.contracts.usdcIssuer;
+const DEFAULT_RECIPIENT = "";
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
@@ -962,10 +962,13 @@ function CardStudioInner() {
                         Parse
                       </button>
                     </div>
+                    <label className="block text-xs font-medium text-slate-600">
+                      Recipient address (G... or C...)
+                    </label>
                     <input
                       value={destination}
                       onChange={(e) => setDestination(e.target.value)}
-                      placeholder="G... or C..."
+                      placeholder="Enter Stellar G... or C... destination"
                       className="w-full rounded-xl border border-[#ddd9cf] px-3 py-2 font-mono text-xs outline-none focus:border-teal-700"
                     />
                     <div className="flex gap-2">
