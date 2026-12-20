@@ -1,0 +1,44 @@
+export const STELLAR_CONFIG = {
+  network: "testnet" as const,
+  networkPassphrase: "Test SDF Network ; September 2015",
+  rpcUrl: "https://soroban-testnet.stellar.org",
+  horizonUrl: "https://horizon-testnet.stellar.org",
+  friendbotUrl: "https://friendbot.stellar.org",
+  relayerBaseUrl: "https://channels.openzeppelin.com/testnet",
+  relayerKeygenUrl: "https://channels.openzeppelin.com/testnet/gen",
+  explorerBaseUrl: "https://stellar.expert/explorer/testnet",
+  accountWasmHash:
+    "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+  contracts: {
+    spendingLimit: "CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5",
+    weightedThreshold: "CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE",
+    threshold: "CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S",
+    webauthnVerifier: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+    ed25519Verifier: "CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4",
+    usdcSac: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    usdcIssuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    cctpTokenMessengerMinter:
+      "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
+    cctpForwarder:
+      "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ",
+  },
+  defaults: {
+    usdcDecimals: 7,
+    approxLedgerSeconds: 5,
+    ledgersPerDay: 17280,
+    minPassCapUsdc: 10,
+    maxPassCapUsdc: 250,
+  },
+} as const;
+
+export function getExplorerTxUrl(hash: string): string {
+  return `${STELLAR_CONFIG.explorerBaseUrl}/tx/${encodeURIComponent(hash)}`;
+}
+
+export function getExplorerContractUrl(contractId: string): string {
+  return `${STELLAR_CONFIG.explorerBaseUrl}/contract/${encodeURIComponent(contractId)}`;
+}
+
+export function getExplorerAccountUrl(accountId: string): string {
+  return `${STELLAR_CONFIG.explorerBaseUrl}/account/${encodeURIComponent(accountId)}`;
+}

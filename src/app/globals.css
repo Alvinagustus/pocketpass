@@ -1,26 +1,38 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --bg-studio: #f5f4f0;
+  --surface: #ffffff;
+  --surface-muted: #eceae3;
+  --ink: #111318;
+  --ink-muted: #555b66;
+  --border: #ddd9cf;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg-studio);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@keyframes pp-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-8px) rotateZ(-0.6deg); }
+  36% { transform: translateX(7px) rotateZ(0.6deg); }
+  54% { transform: translateX(-5px) rotateZ(-0.4deg); }
+  72% { transform: translateX(4px) rotateZ(0.3deg); }
+}
+
+@keyframes pp-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.35); }
+  70% { box-shadow: 0 0 0 18px rgba(15, 118, 110, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0); }
+}
+
+.pp-shake {
+  animation: pp-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.pp-pulse {
+  animation: pp-pulse 0.7s ease-out;
 }

@@ -1,17 +1,18 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# PocketPass Development Guide
 
-## This is NOT the Next.js you know
+## Stack
+- Next.js App Router (TypeScript, Tailwind CSS)
+- `smart-account-kit@0.11.1` (includes `smart-account-kit-bindings@0.6.0`)
+- `@stellar/stellar-sdk@17.4.0`
+- Vitest for unit tests
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+## Environment Variables
+Copy `.env.example` to `.env.local`:
+- `PRIVATE_RELAYER_API_KEY`: server-side only OpenZeppelin Channels Testnet API key (`GET https://channels.openzeppelin.com/testnet/gen`). Never expose via `NEXT_PUBLIC_*`.
+- `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`: optional non-custodial pass label store.
 
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->
+## Commands
+- Install: `pnpm install --frozen-lockfile`
+- Dev: `pnpm dev`
+- Test: `pnpm test`
+- Build: `pnpm build`

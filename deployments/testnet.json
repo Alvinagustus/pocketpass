@@ -1,0 +1,29 @@
+{
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "sdkVersions": {
+    "smartAccountKit": "0.11.1",
+    "smartAccountKitBindings": "0.6.0",
+    "stellarSdk": "17.4.0"
+  },
+  "contracts": {
+    "spendingLimit": "CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5",
+    "weightedThreshold": "CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE",
+    "threshold": "CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S",
+    "usdcSac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "cctpTokenMessengerMinter": "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
+    "cctpForwarder": "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ"
+  },
+  "demoSmartAccountId": "CC5W5BCU6KQW7UXS2SU5JFGTAEQUXHIDNGJJ33QZUL6ZKXGCDVKGOWBY",
+  "txHashes": {
+    "deploy": "e57a0fd438a980cb658303d89573c5127f06a15cbdd0c17a22618e08e1c763e7",
+    "fundSmartAccount": "b2f12987efca126c52d81e93df38d3a39cda09cb1a04d46ee2ca602a85f20be8",
+    "addSpendingLimitRule": "9c1c1de344310af353bb39f9a5a2663bca1a1ef424871120fcdf135d104cde19",
+    "approvedSpend": "b7f38173633bd2b3a9320f3cfc5d6a02602095c97d8c957913c43afdc3b4a0a9",
+    "rejectedOverspendDiagnostic": "HostError: Error(Auth, InvalidAction)",
+    "rejectedOverspendDecoded": null,
+    "rejectedOverspendCode": null
+  },
+  "proofAsset": "Native XLM SAC (CDLZFC...GCYSC) because Friendbot funds XLM, not Circle Testnet USDC"
+}
