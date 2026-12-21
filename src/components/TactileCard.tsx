@@ -104,9 +104,11 @@ export function PassPreview() {
 
 interface TactileCardProps {
   label: string;
+  subtitle?: string;
   spentUsdc: number | null;
   dailyCapUsdc: number;
   frozen: boolean;
+  syncing?: boolean;
   contractShort: string;
   assetUnit: string;
   tint?: "obsidian" | "cobalt" | "bronze";
@@ -115,9 +117,11 @@ interface TactileCardProps {
 
 export function TactileCard({
   label,
+  subtitle,
   spentUsdc,
   dailyCapUsdc,
   frozen,
+  syncing = false,
   contractShort,
   assetUnit,
   tint = "obsidian",
@@ -131,13 +135,20 @@ export function TactileCard({
   return (
     <div className={`live-pass ${blocked ? "pp-shake" : feedback === "approved" ? "pp-pulse" : ""}`} data-state={state} data-tint={tint}>
       <PassSurface>
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
-            <PassMark /> {label}
-          </h2>
-          <span className="pass-state" role="status">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
+              <PassMark /> <span className="truncate">{label}</span>
+            </h2>
+            {subtitle && (
+              <p className="mt-0.5 pl-12 text-[11px] font-semibold tracking-[0.14em] text-slate-200/90 uppercase">
+                {subtitle}
+              </p>
+            )}
+          </div>
+          <span className="pass-state shrink-0" role="status">
             {frozen ? <Snowflake size={15} /> : blocked ? <Ban size={15} /> : <span className="size-1.5 rounded-full bg-current" />}
-            {frozen ? "Frozen" : blocked ? "Blocked" : remaining === null ? "Not synced" : "Active"}
+            {frozen ? "Frozen" : blocked ? "Blocked" : remaining === null ? (syncing ? "Syncing..." : "Not synced") : "Active"}
           </span>
         </div>
         <div className="flex items-center justify-between gap-3">

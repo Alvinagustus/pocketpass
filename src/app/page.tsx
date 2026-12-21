@@ -1320,7 +1320,7 @@ function CardStudioInner() {
                   <div className="mt-5 space-y-4">
                     <div>
                       <label className="form-label" htmlFor="pass-label">
-                        Pass title{" "}
+                        Pass name{" "}
                         <span className="font-mono text-xs text-slate-500">
                           {newPassLabel.length}/{STELLAR_CONFIG.defaults.maxRuleNameLength}
                         </span>
@@ -1330,21 +1330,21 @@ function CardStudioInner() {
                         value={newPassLabel}
                         maxLength={STELLAR_CONFIG.defaults.maxRuleNameLength}
                         onChange={(e) => setNewPassLabel(e.target.value)}
-                        placeholder="e.g. Weekend Travel"
+                        placeholder="e.g. Tina"
                         className="control"
                       />
                     </div>
 
                     <div>
                       <label className="form-label" htmlFor="pass-short-label">
-                        Short tab label
+                        Label (purpose)
                       </label>
                       <input
                         id="pass-short-label"
                         value={newPassShortLabel}
                         maxLength={16}
                         onChange={(e) => setNewPassShortLabel(e.target.value)}
-                        placeholder="e.g. Travel"
+                        placeholder="e.g. Allowance"
                         className="control"
                       />
                     </div>
@@ -1540,7 +1540,7 @@ function CardStudioInner() {
                     className="action secondary shrink-0 snap-start rounded-full"
                   >
                     {p.frozen ? <Snowflake /> : <CreditCard />}
-                    <bdi>{p.shortLabel || p.label}</bdi>
+                    <bdi>{p.label}{p.shortLabel ? ` · ${p.shortLabel}` : ""}</bdi>
                     <span className="font-mono text-xs">{p.dailyCapUsdc} {p.asset ?? "XLM"}</span>
                     {p.frozen && "(Frozen)"}
                   </button>
@@ -1550,11 +1550,13 @@ function CardStudioInner() {
                 <div className="min-w-0">
                   <TactileCard
                     label={selectedPass.label}
+                    subtitle={selectedPass.shortLabel}
                     spentUsdc={passState ? spentOnChain : null}
                     dailyCapUsdc={dailyCap}
                     assetUnit={activeAsset}
                     tint={selectedPass.tint ?? "obsidian"}
                     frozen={frozen}
+                    syncing={loadingChain}
                     contractShort={contractShort}
                     feedback={feedback}
                   />
