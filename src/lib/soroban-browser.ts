@@ -286,7 +286,8 @@ export async function executeOwnerAddRule(input: {
   spenderPublicKeyHex: string;
   spenderCredentialId?: string;
   policyContractId?: string;
-}): Promise<SponsorResult & { contextRuleId?: number; policyContractId: string }> {
+  validUntilLedgersFromNow?: number;
+}): Promise<SponsorResult & { contextRuleId?: number; policyContractId: string; validUntilLedger?: number }> {
   const signerConfig: LocalSignerConfig =
     input.ownerSigner ??
     (() => {
@@ -328,13 +329,21 @@ export async function executeOwnerAddRule(input: {
   ]);
 
   const ruleName = input.label.trim().slice(0, STELLAR_CONFIG.defaults.maxRuleNameLength);
+  let validUntilLedger: number | undefined;
+  let validUntilScVal: xdr.ScVal = xdr.ScVal.scvVoid();
+  if (input.validUntilLedgersFromNow && input.validUntilLedgersFromNow > 0) {
+    const server = new rpc.Server(STELLAR_CONFIG.rpcUrl);
+    const currentSeq = (await server.getLatestLedger()).sequence;
+    validUntilLedger = currentSeq + Math.floor(input.validUntilLedgersFromNow);
+    validUntilScVal = nativeToScVal(validUntilLedger, { type: "u32" });
+  }
   const { func, latestLedger, authEntries } = await simulateAuthEntries(
     input.vaultContractId,
     "add_context_rule",
     [
       contextRuleType,
       xdr.ScVal.scvString(ruleName),
-      xdr.ScVal.scvVoid(),
+      validUntilScVal,
       xdr.ScVal.scvVec([spenderScVal]),
       policiesScVal,
     ]
@@ -363,7 +372,7 @@ export async function executeOwnerAddRule(input: {
       // Caller can fallback to reading context_rules_count - 1
     }
   }
-  return { ...sponsored, contextRuleId, policyContractId };
+  return { ...sponsored, contextRuleId, policyContractId, validUntilLedger };
 }
 
 /**

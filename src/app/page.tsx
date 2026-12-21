@@ -114,6 +114,8 @@ interface LiveChainState {
   ruleId: number;
   policyContractId?: string;
   paused?: boolean;
+  expired?: boolean;
+  validUntil?: number | null;
   ruleActive: boolean;
   ruleName: string | null;
   contextRulesCount: number;
@@ -261,6 +263,7 @@ function CardStudioInner() {
   const [newPassLabel, setNewPassLabel] = useState("");
   const [newPassShortLabel, setNewPassShortLabel] = useState("");
   const [newPassCap, setNewPassCap] = useState(3);
+  const [newPassExpiryDays, setNewPassExpiryDays] = useState<number>(0);
   const [newPassTint, setNewPassTint] = useState<"obsidian" | "cobalt" | "bronze">("obsidian");
   const [latestInvite, setLatestInvite] = useState<{ id: string; url: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -605,7 +608,10 @@ function CardStudioInner() {
           tint: newPassTint,
           asset: newPassAsset,
           dailyCapUsdc: newPassCap,
-          validUntilLedgersFromNow: STELLAR_CONFIG.defaults.ledgersPerDay,
+          validUntilLedgersFromNow:
+            newPassExpiryDays > 0
+              ? newPassExpiryDays * STELLAR_CONFIG.defaults.ledgersPerDay
+              : 0,
         }),
       });
       const data = (await res.json()) as { id?: string; url?: string; error?: string };
@@ -645,6 +651,7 @@ function CardStudioInner() {
         spenderSignerType: claim.signerType ?? "ed25519",
         spenderPublicKeyHex: claim.publicKey,
         spenderCredentialId: claim.credentialId,
+        validUntilLedgersFromNow: claim.validUntilLedgersFromNow,
       });
 
       if (!result.success || !result.hash) {
@@ -677,6 +684,7 @@ function CardStudioInner() {
           vaultContractId: ownerVault.contractId,
           contextRuleId: ruleId,
           policyContractId: result.policyContractId,
+          validUntilLedger: result.validUntilLedger,
           txHash: result.hash,
         }),
       });
@@ -1037,12 +1045,20 @@ function CardStudioInner() {
       selectedPass.contextRuleId !== undefined
   );
 
+  const vaultState = liveChain?.contractId === activeContractId ? liveChain : null;
+  const passState = vaultState?.ruleId === activeRuleId ? vaultState : null;
+  const frozen = Boolean(
+    selectedPass?.frozen || passState?.paused || (passState && !passState.ruleActive)
+  );
+
   const auditSnapshot = {
     vaultContractId: activeContractId || null,
     contextRuleId: selectedPass?.contextRuleId ?? null,
     contextType: `CallContract(${activeAsset}_SAC)`,
     targetContract: assetCfg.sac,
     policyContract: activePolicyContractId,
+    validUntilLedger: passState?.validUntil ?? selectedPass?.validUntilLedger ?? null,
+    expired: Boolean(passState?.expired),
     label: selectedPass?.label ?? "None",
     dailyCap,
     asset: activeAsset,
@@ -1053,12 +1069,6 @@ function CardStudioInner() {
     freezeTxHash: selectedPass?.freezeTxHash ?? null,
     authDigestScheme: "protocol-27-preimage-v1",
   };
-
-  const vaultState = liveChain?.contractId === activeContractId ? liveChain : null;
-  const passState = vaultState?.ruleId === activeRuleId ? vaultState : null;
-  const frozen = Boolean(
-    selectedPass?.frozen || passState?.paused || (passState && !passState.ruleActive)
-  );
 
   return (
     <main className="studio">
@@ -1253,6 +1263,35 @@ function CardStudioInner() {
                     </div>
 
                     <div>
+                      <p className="form-label">Expires after</p>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label="Expires after">
+                        {[
+                          { days: 0, label: "No expiry" },
+                          { days: 1, label: "1 day" },
+                          { days: 7, label: "7 days" },
+                          { days: 30, label: "30 days" },
+                        ].map((opt) => {
+                          const active = newPassExpiryDays === opt.days;
+                          return (
+                            <button
+                              key={opt.days}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setNewPassExpiryDays(opt.days)}
+                              className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                                active
+                                  ? "bg-[#111318] text-white shadow-xs"
+                                  : "bg-[#f1f2f4] text-slate-700 hover:bg-[#e4e6ea]"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
                       <p className="form-label">Titanium tint</p>
                       <div className="flex flex-wrap gap-2" role="group" aria-label="Titanium tint">
                         {(["obsidian", "cobalt", "bronze"] as const).map((t) => {
@@ -1400,6 +1439,13 @@ function CardStudioInner() {
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-600">
                     <div className="flex flex-wrap items-center gap-x-3">
                       {passState && <span className="font-mono">Ledger #{passState.latestLedger}</span>}
+                      {(passState?.validUntil ?? selectedPass.validUntilLedger) && (
+                        <span className={`font-mono ${passState?.expired ? "font-semibold text-rose-700" : ""}`}>
+                          {passState?.expired
+                            ? `Expired (L#${passState.validUntil})`
+                            : `Expires L#${passState?.validUntil ?? selectedPass.validUntilLedger}`}
+                        </span>
+                      )}
                       {!isOwner && (
                         <button type="button" onClick={loadLiveChainState} disabled={loadingChain} className="text-link">
                           <RefreshCw size={13} className={loadingChain ? "animate-spin" : ""} /> Sync

@@ -143,17 +143,30 @@ export async function GET(request: NextRequest) {
 
     let ruleActive = false;
     let ruleName: string | null = null;
+    let validUntil: number | null = null;
     if (!rpc.Api.isSimulationError(ruleSim) && ruleSim.result?.retval) {
-      ruleActive = !paused;
       try {
-        const nativeRule = scValToNative(ruleSim.result.retval) as { name?: string };
+        const nativeRule = scValToNative(ruleSim.result.retval) as {
+          name?: string;
+          valid_until?: number | null;
+        };
         if (nativeRule && typeof nativeRule.name === "string") {
           ruleName = nativeRule.name;
+        }
+        if (
+          nativeRule &&
+          typeof nativeRule.valid_until === "number" &&
+          nativeRule.valid_until > 0
+        ) {
+          validUntil = nativeRule.valid_until;
         }
       } catch {
         // Ignore rule parse mismatch; existence already proven by non-error sim
       }
+      const isExpired = validUntil !== null && latestLedger >= validUntil;
+      ruleActive = !paused && !isExpired;
     }
+    const expired = validUntil !== null && latestLedger >= validUntil;
 
     let spendingLimit = 0;
     let spent = 0;
@@ -182,6 +195,8 @@ export async function GET(request: NextRequest) {
       ruleId,
       policyContractId,
       paused,
+      expired,
+      validUntil,
       ruleActive,
       ruleName,
       contextRulesCount,

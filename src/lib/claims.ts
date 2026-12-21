@@ -40,6 +40,7 @@ export interface ClaimRecord {
   resolvedAt?: number;
   contextRuleId?: number;
   policyContractId?: string;
+  validUntilLedger?: number;
   txHash?: string;
   // Set when Owner pauses/freezes a pass on-chain
   frozen?: boolean;
@@ -77,9 +78,9 @@ export const CreateClaimSchema = z.object({
   validUntilLedgersFromNow: z
     .number()
     .int()
-    .positive()
+    .min(0)
     .max(17280 * 30)
-    .default(STELLAR_CONFIG.defaults.ledgersPerDay),
+    .default(0),
 });
 
 export const SubmitClaimSchema = z.object({
@@ -95,6 +96,7 @@ export const ResolveClaimSchema = z.discriminatedUnion("action", [
     vaultContractId: z.string().trim().min(16).max(64).optional(),
     contextRuleId: z.number().int().nonnegative().optional(),
     policyContractId: z.string().trim().min(16).max(64).optional(),
+    validUntilLedger: z.number().int().positive().optional(),
     txHash: z.string().trim().min(16).max(128).optional(),
   }),
   z.object({
@@ -443,6 +445,7 @@ export async function resolveClaim(
       vaultContractId: parsed.vaultContractId ?? current.vaultContractId,
       contextRuleId: parsed.contextRuleId,
       policyContractId: parsed.policyContractId,
+      validUntilLedger: parsed.validUntilLedger,
       txHash: parsed.txHash,
     };
     await writeRecord(updated);
