@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, ExternalLink, Loader2, ScrollText, ShieldCheck, Snowflake, Unlock } from "lucide-react";
-import { getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
+import { useEffect, useState } from "react";
+import { ChevronDown, ExternalLink, Loader2, ScrollText, ShieldCheck, Snowflake, Trash2, Unlock } from "lucide-react";
+import { STELLAR_CONFIG, getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
 
 interface PolicyControlsProps {
   asset: AssetCode;
@@ -10,11 +10,16 @@ interface PolicyControlsProps {
   ruleActive?: boolean;
   frozen: boolean;
   freezeBusy: boolean;
+  limitBusy?: boolean;
+  deleteBusy?: boolean;
   freezeTxHash?: string;
   auditSnapshot: Record<string, unknown>;
   canFreezeOnChain: boolean;
+  canUpdateLimit?: boolean;
   onFreezeOnChain: () => void;
   onUnfreezeOnChain: () => void;
+  onUpdateLimit?: (newCap: number) => void;
+  onDeletePass?: () => void;
 }
 
 export function PolicyControls({
@@ -23,13 +28,32 @@ export function PolicyControls({
   ruleActive,
   frozen,
   freezeBusy,
+  limitBusy = false,
+  deleteBusy = false,
   freezeTxHash,
   auditSnapshot,
   canFreezeOnChain,
+  canUpdateLimit = false,
   onFreezeOnChain,
   onUnfreezeOnChain,
+  onUpdateLimit,
+  onDeletePass,
 }: PolicyControlsProps) {
   const [showAudit, setShowAudit] = useState(false);
+  const [limitInput, setLimitInput] = useState(String(dailyCap));
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setLimitInput(String(dailyCap));
+    setConfirmDelete(false);
+  }, [dailyCap]);
+
+  const parsedLimit = Number(limitInput);
+  const validLimit =
+    Number.isFinite(parsedLimit) &&
+    parsedLimit >= STELLAR_CONFIG.defaults.minPassCapUsdc &&
+    parsedLimit <= STELLAR_CONFIG.defaults.maxPassCapUsdc &&
+    parsedLimit !== dailyCap;
 
   return (
     <section className="panel flex flex-col gap-4">
@@ -45,6 +69,30 @@ export function PolicyControls({
         <span className="text-sm font-medium text-slate-600">Daily limit</span>
         <span className="font-mono font-semibold">{dailyCap} {asset}</span>
       </div>
+      {canUpdateLimit && onUpdateLimit && (
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <input
+            aria-label={`New daily ${asset} limit`}
+            type="number"
+            inputMode="decimal"
+            step="0.5"
+            min={STELLAR_CONFIG.defaults.minPassCapUsdc}
+            max={STELLAR_CONFIG.defaults.maxPassCapUsdc}
+            value={limitInput}
+            onChange={(e) => setLimitInput(e.target.value)}
+            className="control font-mono"
+          />
+          <button
+            type="button"
+            disabled={!validLimit || limitBusy || freezeBusy || deleteBusy}
+            onClick={() => onUpdateLimit(parsedLimit)}
+            className="action secondary"
+          >
+            {limitBusy ? <Loader2 className="animate-spin" /> : null}
+            {limitBusy ? "Saving..." : "Update limit"}
+          </button>
+        </div>
+      )}
       <p className="text-sm leading-relaxed text-slate-600">
         {frozen
           ? "Spending is paused. Unfreeze this pass to let the recipient spend again."
@@ -52,13 +100,51 @@ export function PolicyControls({
       </p>
       <button
         type="button"
-        disabled={!canFreezeOnChain || freezeBusy}
+        disabled={!canFreezeOnChain || freezeBusy || limitBusy || deleteBusy}
         onClick={frozen ? onUnfreezeOnChain : onFreezeOnChain}
         className={`action ${frozen ? "primary" : "bg-slate-900 text-white hover:bg-slate-800"}`}
       >
         {freezeBusy ? <Loader2 className="animate-spin" /> : frozen ? <Unlock /> : <Snowflake />}
         {frozen ? (freezeBusy ? "Unfreezing..." : "Unfreeze Pass") : (freezeBusy ? "Freezing..." : "Freeze Pass")}
       </button>
+      {canFreezeOnChain && onDeletePass && (
+        confirmDelete ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
+            <p className="w-full text-xs font-medium text-rose-900">
+              Permanently revoke this pass on-chain? The recipient will no longer be able to spend.
+            </p>
+            <button
+              type="button"
+              disabled={deleteBusy}
+              onClick={() => {
+                onDeletePass();
+                setConfirmDelete(false);
+              }}
+              className="action grow bg-rose-700 text-white hover:bg-rose-800"
+            >
+              {deleteBusy ? <Loader2 className="animate-spin" /> : <Trash2 />}
+              {deleteBusy ? "Deleting..." : "Confirm delete"}
+            </button>
+            <button
+              type="button"
+              disabled={deleteBusy}
+              onClick={() => setConfirmDelete(false)}
+              className="action secondary"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={freezeBusy || limitBusy || deleteBusy}
+            onClick={() => setConfirmDelete(true)}
+            className="text-link self-start text-rose-700 hover:text-rose-900"
+          >
+            <Trash2 size={15} /> Delete pass
+          </button>
+        )
+      )}
       {!canFreezeOnChain && <p className="text-sm text-slate-600">Only the issuing vault can change this pass.</p>}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 border-t border-line pt-2">
         <button

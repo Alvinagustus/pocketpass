@@ -111,6 +111,19 @@ export const ResolveClaimSchema = z.discriminatedUnion("action", [
     contextRuleId: z.number().int().nonnegative(),
     txHash: z.string().trim().min(16).max(128),
   }),
+  z.object({
+    action: z.literal("update_limit"),
+    dailyCapUsdc: z
+      .number()
+      .finite()
+      .min(STELLAR_CONFIG.defaults.minPassCapUsdc)
+      .max(STELLAR_CONFIG.defaults.maxPassCapUsdc),
+    txHash: z.string().trim().min(16).max(128).optional(),
+  }),
+  z.object({
+    action: z.literal("revoke"),
+    txHash: z.string().trim().min(16).max(128).optional(),
+  }),
 ]);
 
 export function hashAuthToken(token: string): string {
@@ -421,6 +434,40 @@ export async function resolveClaim(
     };
     await writeRecord(unfrozenRecord);
     return unfrozenRecord;
+  }
+  if (parsed.action === "update_limit") {
+    if (current.status !== "APPROVED") {
+      throw new ClaimError(
+        "INVALID_STATE",
+        "Only an approved pass can update its daily limit.",
+        409
+      );
+    }
+    const updatedLimitRecord: ClaimRecord = {
+      ...current,
+      dailyCapUsdc: parsed.dailyCapUsdc,
+      txHash: parsed.txHash ?? current.txHash,
+    };
+    await writeRecord(updatedLimitRecord);
+    return updatedLimitRecord;
+  }
+  if (parsed.action === "revoke") {
+    if (current.status !== "APPROVED") {
+      throw new ClaimError(
+        "INVALID_STATE",
+        "Only an approved pass can be deleted.",
+        409
+      );
+    }
+    const revokedRecord: ClaimRecord = {
+      ...current,
+      status: "REJECTED",
+      frozen: true,
+      freezeTxHash: parsed.txHash ?? current.freezeTxHash,
+      resolvedAt: now,
+    };
+    await writeRecord(revokedRecord);
+    return revokedRecord;
   }
   if (current.status === "APPROVED" || current.status === "REJECTED") {
     throw new ClaimError(

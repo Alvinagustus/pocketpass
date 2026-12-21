@@ -454,6 +454,77 @@ export async function executeOwnerUnpauseRule(input: {
 }
 
 /**
+ * Owner-signed on-chain set_spending_limit on PausableSpendingLimit.
+ * Updates the daily cap in place without deleting the rule or resetting spent history.
+ */
+export async function executeOwnerSetSpendingLimit(input: {
+  vaultContractId: string;
+  ownerSecret?: string;
+  ownerSigner?: LocalSignerConfig;
+  contextRuleId: number;
+  newDailyCap: number;
+  policyContractId?: string;
+}): Promise<SponsorResult> {
+  const signerConfig: LocalSignerConfig =
+    input.ownerSigner ??
+    (() => {
+      if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
+      return { signerType: "ed25519", secret: input.ownerSecret };
+    })();
+  const policyContractId =
+    input.policyContractId ?? STELLAR_CONFIG.contracts.pausableSpendingLimit;
+  const newCapStroops = BigInt(Math.round(input.newDailyCap * 10_000_000));
+
+  // Fetch exact live ContextRule ScVal from the Smart Account
+  const server = new rpc.Server(STELLAR_CONFIG.rpcUrl);
+  const getRuleTx = new TransactionBuilder(new Account(SIM_SOURCE_PUBLIC_KEY, "1"), {
+    fee: BASE_FEE,
+    networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+  })
+    .addOperation(
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(input.vaultContractId).toScAddress(),
+            functionName: "get_context_rule",
+            args: [nativeToScVal(input.contextRuleId, { type: "u32" })],
+          })
+        ),
+        auth: [],
+      })
+    )
+    .setTimeout(30)
+    .build();
+  const ruleSim = await server.simulateTransaction(getRuleTx);
+  if (rpc.Api.isSimulationError(ruleSim) || !ruleSim.result?.retval) {
+    return {
+      success: false,
+      error: "Could not read the active context rule from Stellar Testnet.",
+    };
+  }
+  const contextRuleScVal = ruleSim.result.retval;
+
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    policyContractId,
+    "set_spending_limit",
+    [
+      nativeToScVal(newCapStroops, { type: "i128" }),
+      contextRuleScVal,
+      Address.fromString(input.vaultContractId).toScVal(),
+    ]
+  );
+
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [0],
+    signerConfig,
+  });
+
+  return submitToSponsor(func, signedAuth);
+}
+
+/**
  * Owner-signed on-chain remove_context_rule(contextRuleId) to Freeze/Revoke a pass.
  */
 export async function executeOwnerRemoveRule(input: {

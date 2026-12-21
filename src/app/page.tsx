@@ -37,6 +37,7 @@ import {
   executeOwnerAddRule,
   executeOwnerPauseRule,
   executeOwnerRemoveRule,
+  executeOwnerSetSpendingLimit,
   executeOwnerUnpauseRule,
   executeSpenderTransfer,
   fundVaultFromOwnerFriendbot,
@@ -257,6 +258,8 @@ function CardStudioInner() {
   const [selectedPassId, setSelectedPassId] = useState<string | null>(null);
   const [busyClaimId, setBusyClaimId] = useState<string | null>(null);
   const [freezeBusy, setFreezeBusy] = useState(false);
+  const [limitBusy, setLimitBusy] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [newPassOpen, setNewPassOpen] = useState(false);
   const [newPassAsset, setNewPassAsset] = useState<AssetCode>("XLM");
@@ -897,6 +900,125 @@ function CardStudioInner() {
     }
   }
 
+  async function handleUpdateLimitOnChain(newCap: number) {
+    if (!ownerVault || !selectedPass || selectedPass.contextRuleId === undefined || !selectedPass.policyContractId) {
+      return;
+    }
+    setLimitBusy(true);
+    setNotice(null);
+    try {
+      const res = await executeOwnerSetSpendingLimit({
+        vaultContractId: ownerVault.contractId,
+        ownerSigner: getOwnerSignerConfig(ownerVault),
+        contextRuleId: selectedPass.contextRuleId,
+        newDailyCap: newCap,
+        policyContractId: selectedPass.policyContractId,
+      });
+      if (!res.success || !res.hash) {
+        triggerFeedback("rejected");
+        setNotice({ tone: "error", text: res.error ?? "Failed to update daily limit on-chain." });
+        return;
+      }
+
+      await fetch(`/api/claims/${encodeURIComponent(selectedPass.id)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-vault-token": ownerVault.vaultToken,
+        },
+        body: JSON.stringify({
+          action: "update_limit",
+          dailyCapUsdc: newCap,
+          txHash: res.hash,
+        }),
+      });
+
+      triggerFeedback("approved");
+      appendLog({
+        status: "approved",
+        title: `Limit Updated · ${selectedPass.label}`,
+        amountUsdc: newCap,
+        assetUnit: selectedPass.asset ?? "XLM",
+        destination: ownerVault.contractId,
+        detail: `Daily limit updated to ${newCap} ${selectedPass.asset ?? "XLM"}/day on-chain. Prior daily usage is preserved.`,
+        txHash: res.hash,
+      });
+      setNotice({
+        tone: "info",
+        text: `Updated "${selectedPass.label}" limit to ${newCap} ${selectedPass.asset ?? "XLM"}/day.`,
+      });
+      await loadClaims();
+      await loadLiveChainState();
+    } catch (err) {
+      triggerFeedback("rejected");
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Failed to update daily limit on-chain.",
+      });
+    } finally {
+      setLimitBusy(false);
+    }
+  }
+
+  async function handleDeletePassOnChain() {
+    if (!ownerVault || !selectedPass) return;
+    setDeleteBusy(true);
+    setNotice(null);
+    try {
+      let txHash: string | undefined;
+      const shouldRemoveOnChain =
+        selectedPass.contextRuleId !== undefined &&
+        (Boolean(selectedPass.policyContractId) || !selectedPass.frozen);
+      if (shouldRemoveOnChain && selectedPass.contextRuleId !== undefined) {
+        const res = await executeOwnerRemoveRule({
+          vaultContractId: ownerVault.contractId,
+          ownerSigner: getOwnerSignerConfig(ownerVault),
+          contextRuleId: selectedPass.contextRuleId,
+        });
+        if (!res.success || !res.hash) {
+          triggerFeedback("rejected");
+          setNotice({ tone: "error", text: res.error ?? "Failed to delete pass on-chain." });
+          return;
+        }
+        txHash = res.hash;
+      }
+
+      await fetch(`/api/claims/${encodeURIComponent(selectedPass.id)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-vault-token": ownerVault.vaultToken,
+        },
+        body: JSON.stringify({ action: "revoke", txHash }),
+      });
+
+      appendLog({
+        status: "rejected",
+        title: `Pass Deleted · ${selectedPass.label}`,
+        amountUsdc: selectedPass.dailyCapUsdc,
+        assetUnit: selectedPass.asset ?? "XLM",
+        destination: ownerVault.contractId,
+        detail: "Pass permanently revoked on-chain.",
+        txHash,
+      });
+      setSelectedPassId(null);
+      setNotice({
+        tone: "info",
+        text: `Pass "${selectedPass.label}" permanently deleted.`,
+      });
+      await loadClaims();
+      await loadLiveChainState();
+    } catch (err) {
+      triggerFeedback("rejected");
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Failed to delete pass.",
+      });
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   async function handleSpenderSend(amount: number) {
     setNotice(null);
     if (!selectedPass || !selectedPass.vaultContractId || selectedPass.contextRuleId === undefined) {
@@ -1467,11 +1589,16 @@ function CardStudioInner() {
                     ruleActive={passState?.ruleActive}
                     frozen={Boolean(selectedPass.frozen)}
                     freezeBusy={freezeBusy}
+                    limitBusy={limitBusy}
+                    deleteBusy={deleteBusy}
                     freezeTxHash={selectedPass.freezeTxHash}
                     auditSnapshot={auditSnapshot}
                     canFreezeOnChain={canFreezeSelected}
+                    canUpdateLimit={Boolean(canFreezeSelected && selectedPass.policyContractId)}
                     onFreezeOnChain={handleFreezePassOnChain}
                     onUnfreezeOnChain={handleUnfreezePassOnChain}
+                    onUpdateLimit={handleUpdateLimitOnChain}
+                    onDeletePass={handleDeletePassOnChain}
                   />
                 ) : (
                   <div className="panel space-y-4">
