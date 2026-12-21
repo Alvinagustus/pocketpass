@@ -61,6 +61,11 @@ export async function GET(request: NextRequest) {
     "";
   const ruleIdRaw = searchParams.get("ruleId") ?? "1";
   const ruleId = Number(ruleIdRaw);
+  const policyParam = searchParams.get("policyContractId")?.trim() ?? "";
+  const policyContractId =
+    policyParam && StrKey.isValidContract(policyParam)
+      ? policyParam
+      : STELLAR_CONFIG.contracts.spendingLimit;
   const assetParam = (searchParams.get("asset") ?? "XLM").toUpperCase();
   const asset: AssetCode = assetParam === "USDC" ? "USDC" : "XLM";
   const assetCfg = getAssetConfig(asset);
@@ -89,22 +94,32 @@ export async function GET(request: NextRequest) {
       Address.fromString(contractId).toScVal(),
     ]);
     const slTx = buildSimTx(
-      STELLAR_CONFIG.contracts.spendingLimit,
+      policyContractId,
       "get_spending_limit_data",
       [nativeToScVal(ruleId, { type: "u32" }), Address.fromString(contractId).toScVal()]
     );
+    const isPausable =
+      policyContractId === STELLAR_CONFIG.contracts.pausableSpendingLimit;
+    const pausedTx = isPausable
+      ? buildSimTx(policyContractId, "is_paused", [
+          nativeToScVal(ruleId, { type: "u32" }),
+          Address.fromString(contractId).toScVal(),
+        ])
+      : null;
     const ruleTx = buildSimTx(contractId, "get_context_rule", [
       nativeToScVal(ruleId, { type: "u32" }),
     ]);
     const rulesCountTx = buildSimTx(contractId, "get_context_rules_count", []);
 
-    const [xlmSim, usdcSim, slSim, ruleSim, rulesCountSim] = await Promise.all([
-      server.simulateTransaction(xlmBalTx),
-      server.simulateTransaction(usdcBalTx),
-      server.simulateTransaction(slTx),
-      server.simulateTransaction(ruleTx),
-      server.simulateTransaction(rulesCountTx),
-    ]);
+    const [xlmSim, usdcSim, slSim, pausedSim, ruleSim, rulesCountSim] =
+      await Promise.all([
+        server.simulateTransaction(xlmBalTx),
+        server.simulateTransaction(usdcBalTx),
+        server.simulateTransaction(slTx),
+        pausedTx ? server.simulateTransaction(pausedTx) : Promise.resolve(null),
+        server.simulateTransaction(ruleTx),
+        server.simulateTransaction(rulesCountTx),
+      ]);
 
     const balanceXlm =
       !rpc.Api.isSimulationError(xlmSim) && xlmSim.result?.retval
@@ -121,10 +136,15 @@ export async function GET(request: NextRequest) {
         ? Number(scValToNative(rulesCountSim.result.retval))
         : 0;
 
+    const paused =
+      pausedSim && !rpc.Api.isSimulationError(pausedSim) && pausedSim.result?.retval
+        ? Boolean(scValToNative(pausedSim.result.retval))
+        : false;
+
     let ruleActive = false;
     let ruleName: string | null = null;
     if (!rpc.Api.isSimulationError(ruleSim) && ruleSim.result?.retval) {
-      ruleActive = true;
+      ruleActive = !paused;
       try {
         const nativeRule = scValToNative(ruleSim.result.retval) as { name?: string };
         if (nativeRule && typeof nativeRule.name === "string") {
@@ -160,6 +180,8 @@ export async function GET(request: NextRequest) {
       assetSac: assetCfg.sac,
       contractId,
       ruleId,
+      policyContractId,
+      paused,
       ruleActive,
       ruleName,
       contextRulesCount,

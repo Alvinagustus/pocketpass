@@ -39,8 +39,9 @@ export interface ClaimRecord {
   // Set when finalized/burned on-chain
   resolvedAt?: number;
   contextRuleId?: number;
+  policyContractId?: string;
   txHash?: string;
-  // Set when Owner executes real remove_context_rule on-chain
+  // Set when Owner pauses/freezes a pass on-chain
   frozen?: boolean;
   freezeTxHash?: string;
 }
@@ -93,6 +94,7 @@ export const ResolveClaimSchema = z.discriminatedUnion("action", [
     action: z.literal("approve"),
     vaultContractId: z.string().trim().min(16).max(64).optional(),
     contextRuleId: z.number().int().nonnegative().optional(),
+    policyContractId: z.string().trim().min(16).max(64).optional(),
     txHash: z.string().trim().min(16).max(128).optional(),
   }),
   z.object({
@@ -440,6 +442,7 @@ export async function resolveClaim(
       resolvedAt: now,
       vaultContractId: parsed.vaultContractId ?? current.vaultContractId,
       contextRuleId: parsed.contextRuleId,
+      policyContractId: parsed.policyContractId,
       txHash: parsed.txHash,
     };
     await writeRecord(updated);

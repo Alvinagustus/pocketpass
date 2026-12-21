@@ -35,7 +35,9 @@ import { isValidStellarDestination } from "@/lib/policies";
 import { parseSep7PayUri } from "@/lib/sep7";
 import {
   executeOwnerAddRule,
+  executeOwnerPauseRule,
   executeOwnerRemoveRule,
+  executeOwnerUnpauseRule,
   executeSpenderTransfer,
   fundVaultFromOwnerFriendbot,
   type LocalSignerConfig,
@@ -110,6 +112,8 @@ interface StoredSpenderKey {
 interface LiveChainState {
   contractId: string;
   ruleId: number;
+  policyContractId?: string;
+  paused?: boolean;
   ruleActive: boolean;
   ruleName: string | null;
   contextRulesCount: number;
@@ -369,6 +373,8 @@ function CardStudioInner() {
       : (selectedPass?.vaultContractId ?? "");
   const activeRuleId = selectedPass?.contextRuleId ?? 0;
   const activeAsset: AssetCode = selectedPass?.asset ?? "XLM";
+  const activePolicyContractId =
+    selectedPass?.policyContractId ?? STELLAR_CONFIG.contracts.spendingLimit;
 
   useEffect(() => {
     if (!activeContractId) {
@@ -397,6 +403,7 @@ function CardStudioInner() {
         contractId: activeContractId,
         ruleId: String(activeRuleId),
         asset: activeAsset,
+        policyContractId: activePolicyContractId,
       });
       const res = await fetch(`/api/account/state?${qs.toString()}`, { cache: "no-store" });
       const data = (await res.json()) as LiveChainState & {
@@ -413,7 +420,7 @@ function CardStudioInner() {
     } finally {
       setLoadingChain(false);
     }
-  }, [activeContractId, activeRuleId, activeAsset]);
+  }, [activeContractId, activeRuleId, activeAsset, activePolicyContractId]);
 
   useEffect(() => {
     loadLiveChainState();
@@ -669,6 +676,7 @@ function CardStudioInner() {
           action: "approve",
           vaultContractId: ownerVault.contractId,
           contextRuleId: ruleId,
+          policyContractId: result.policyContractId,
           txHash: result.hash,
         }),
       });
@@ -733,11 +741,19 @@ function CardStudioInner() {
     setFreezeBusy(true);
     setNotice(null);
     try {
-      const res = await executeOwnerRemoveRule({
-        vaultContractId: ownerVault.contractId,
-        ownerSigner: getOwnerSignerConfig(ownerVault),
-        contextRuleId: selectedPass.contextRuleId,
-      });
+      const usePausable = Boolean(selectedPass.policyContractId);
+      const res = usePausable
+        ? await executeOwnerPauseRule({
+            vaultContractId: ownerVault.contractId,
+            ownerSigner: getOwnerSignerConfig(ownerVault),
+            contextRuleId: selectedPass.contextRuleId,
+            policyContractId: selectedPass.policyContractId,
+          })
+        : await executeOwnerRemoveRule({
+            vaultContractId: ownerVault.contractId,
+            ownerSigner: getOwnerSignerConfig(ownerVault),
+            contextRuleId: selectedPass.contextRuleId,
+          });
       if (!res.success || !res.hash) {
         triggerFeedback("rejected");
         setNotice({ tone: "error", text: res.error ?? "Failed to freeze pass on-chain." });
@@ -760,7 +776,9 @@ function CardStudioInner() {
         amountUsdc: selectedPass.dailyCapUsdc,
         assetUnit: selectedPass.asset ?? "XLM",
         destination: ownerVault.contractId,
-        detail: "Spending paused on-chain. You can unfreeze it anytime.",
+        detail: usePausable
+          ? "Spending paused on-chain. Prior daily usage is preserved when you unfreeze."
+          : "Spending paused on-chain. You can unfreeze it anytime.",
         txHash: res.hash,
       });
       setNotice({
@@ -775,34 +793,58 @@ function CardStudioInner() {
   }
 
   async function handleUnfreezePassOnChain() {
-    if (!ownerVault || !selectedPass || !selectedPass.publicKey) return;
+    if (!ownerVault || !selectedPass) return;
+    const usePausable =
+      Boolean(selectedPass.policyContractId) && selectedPass.contextRuleId !== undefined;
+    if (!usePausable && !selectedPass.publicKey) return;
+
     setFreezeBusy(true);
     setNotice(null);
     try {
-      const result = await executeOwnerAddRule({
-        vaultContractId: ownerVault.contractId,
-        ownerSigner: getOwnerSignerConfig(ownerVault),
-        asset: selectedPass.asset ?? "XLM",
-        label: selectedPass.label,
-        dailyCap: selectedPass.dailyCapUsdc,
-        spenderSignerType: selectedPass.signerType ?? "ed25519",
-        spenderPublicKeyHex: selectedPass.publicKey,
-        spenderCredentialId: selectedPass.credentialId,
-      });
-      if (!result.success || !result.hash) {
-        triggerFeedback("rejected");
-        setNotice({ tone: "error", text: result.error ?? "Failed to unfreeze pass on-chain." });
-        return;
-      }
+      let txHash: string;
+      let ruleId: number;
 
-      let ruleId = result.contextRuleId;
-      if (ruleId === undefined) {
-        const stateRes = await fetch(
-          `/api/account/state?contractId=${encodeURIComponent(ownerVault.contractId)}`,
-          { cache: "no-store" }
-        );
-        const stateData = (await stateRes.json()) as { contextRulesCount?: number };
-        ruleId = Math.max(1, (stateData.contextRulesCount ?? 2) - 1);
+      if (usePausable && selectedPass.contextRuleId !== undefined) {
+        const result = await executeOwnerUnpauseRule({
+          vaultContractId: ownerVault.contractId,
+          ownerSigner: getOwnerSignerConfig(ownerVault),
+          contextRuleId: selectedPass.contextRuleId,
+          policyContractId: selectedPass.policyContractId,
+        });
+        if (!result.success || !result.hash) {
+          triggerFeedback("rejected");
+          setNotice({ tone: "error", text: result.error ?? "Failed to unfreeze pass on-chain." });
+          return;
+        }
+        txHash = result.hash;
+        ruleId = selectedPass.contextRuleId;
+      } else {
+        const result = await executeOwnerAddRule({
+          vaultContractId: ownerVault.contractId,
+          ownerSigner: getOwnerSignerConfig(ownerVault),
+          asset: selectedPass.asset ?? "XLM",
+          label: selectedPass.label,
+          dailyCap: selectedPass.dailyCapUsdc,
+          spenderSignerType: selectedPass.signerType ?? "ed25519",
+          spenderPublicKeyHex: selectedPass.publicKey!,
+          spenderCredentialId: selectedPass.credentialId,
+          policyContractId: STELLAR_CONFIG.contracts.spendingLimit,
+        });
+        if (!result.success || !result.hash) {
+          triggerFeedback("rejected");
+          setNotice({ tone: "error", text: result.error ?? "Failed to unfreeze pass on-chain." });
+          return;
+        }
+        txHash = result.hash;
+        ruleId = result.contextRuleId ?? 0;
+        if (result.contextRuleId === undefined) {
+          const stateRes = await fetch(
+            `/api/account/state?contractId=${encodeURIComponent(ownerVault.contractId)}`,
+            { cache: "no-store" }
+          );
+          const stateData = (await stateRes.json()) as { contextRulesCount?: number };
+          ruleId = Math.max(1, (stateData.contextRulesCount ?? 2) - 1);
+        }
       }
 
       await fetch(`/api/claims/${encodeURIComponent(selectedPass.id)}`, {
@@ -814,7 +856,7 @@ function CardStudioInner() {
         body: JSON.stringify({
           action: "unfreeze",
           contextRuleId: ruleId,
-          txHash: result.hash,
+          txHash,
         }),
       });
 
@@ -825,8 +867,10 @@ function CardStudioInner() {
         amountUsdc: selectedPass.dailyCapUsdc,
         assetUnit: selectedPass.asset ?? "XLM",
         destination: ownerVault.contractId,
-        detail: `Spending re-enabled (${selectedPass.dailyCapUsdc} ${selectedPass.asset ?? "XLM"}/day) on-chain.`,
-        txHash: result.hash,
+        detail: usePausable
+          ? "Spending resumed on-chain. Prior daily usage is preserved."
+          : `Spending re-enabled (${selectedPass.dailyCapUsdc} ${selectedPass.asset ?? "XLM"}/day) on-chain.`,
+        txHash,
       });
       setNotice({
         tone: "info",
@@ -998,7 +1042,7 @@ function CardStudioInner() {
     contextRuleId: selectedPass?.contextRuleId ?? null,
     contextType: `CallContract(${activeAsset}_SAC)`,
     targetContract: assetCfg.sac,
-    policyContract: STELLAR_CONFIG.contracts.spendingLimit,
+    policyContract: activePolicyContractId,
     label: selectedPass?.label ?? "None",
     dailyCap,
     asset: activeAsset,
@@ -1012,7 +1056,9 @@ function CardStudioInner() {
 
   const vaultState = liveChain?.contractId === activeContractId ? liveChain : null;
   const passState = vaultState?.ruleId === activeRuleId ? vaultState : null;
-  const frozen = Boolean(selectedPass?.frozen || (passState && !passState.ruleActive));
+  const frozen = Boolean(
+    selectedPass?.frozen || passState?.paused || (passState && !passState.ruleActive)
+  );
 
   return (
     <main className="studio">
@@ -1281,21 +1327,21 @@ function CardStudioInner() {
             </div>
           )}
 
-          <section className="panel flex flex-wrap items-center justify-between gap-x-6 gap-y-4" aria-label="Vault balances">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 sm:gap-x-10">
-              {(["XLM", "USDC"] as const).map((code) => (
-                <div key={code}>
-                  <p className="text-xs font-semibold text-slate-600">{code} balance</p>
-                  <p className="mt-1 font-mono text-xl font-bold tracking-tight">
-                    {vaultState ? (code === "XLM" ? vaultState.balanceXlm : vaultState.balanceUsdc) : "..."}
-                  </p>
-                </div>
-              ))}
-              <button type="button" onClick={loadLiveChainState} disabled={loadingChain} className="text-link">
-                <RefreshCw size={16} className={loadingChain ? "animate-spin" : ""} /> Sync
-              </button>
-            </div>
-            {isOwner && ownerVault && (
+          {isOwner && ownerVault && (
+            <section className="panel flex flex-wrap items-center justify-between gap-x-6 gap-y-4" aria-label="Vault balances">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 sm:gap-x-10">
+                {(["XLM", "USDC"] as const).map((code) => (
+                  <div key={code}>
+                    <p className="text-xs font-semibold text-slate-600">{code} balance</p>
+                    <p className="mt-1 font-mono text-xl font-bold tracking-tight">
+                      {vaultState ? (code === "XLM" ? vaultState.balanceXlm : vaultState.balanceUsdc) : "..."}
+                    </p>
+                  </div>
+                ))}
+                <button type="button" onClick={loadLiveChainState} disabled={loadingChain} className="text-link">
+                  <RefreshCw size={16} className={loadingChain ? "animate-spin" : ""} /> Sync
+                </button>
+              </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full">
                 <button type="button" disabled={fundingVault} onClick={handleFundVaultWithFriendbot} className="action secondary max-sm:grow">
                   {fundingVault ? <Loader2 className="animate-spin" /> : <Plus />}
@@ -1305,11 +1351,11 @@ function CardStudioInner() {
                   Get Testnet USDC <ExternalLink size={15} />
                 </a>
               </div>
-            )}
-            {chainError && (
-              <p role="alert" className="w-full text-sm font-medium text-rose-800">Couldn’t refresh the vault on Stellar Testnet. Select Sync to retry.</p>
-            )}
-          </section>
+              {chainError && (
+                <p role="alert" className="w-full text-sm font-medium text-rose-800">Couldn’t refresh the vault on Stellar Testnet. Select Sync to retry.</p>
+              )}
+            </section>
+          )}
 
           {isOwner && !selectedPass && !newPassOpen && (
             <div className="flex items-start gap-4 py-4">
@@ -1352,7 +1398,14 @@ function CardStudioInner() {
                     feedback={feedback}
                   />
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-600">
-                    {passState && <span className="font-mono">Ledger #{passState.latestLedger}</span>}
+                    <div className="flex flex-wrap items-center gap-x-3">
+                      {passState && <span className="font-mono">Ledger #{passState.latestLedger}</span>}
+                      {!isOwner && (
+                        <button type="button" onClick={loadLiveChainState} disabled={loadingChain} className="text-link">
+                          <RefreshCw size={13} className={loadingChain ? "animate-spin" : ""} /> Sync
+                        </button>
+                      )}
+                    </div>
                     {selectedPass.txHash && (
                       <a href={getExplorerTxUrl(selectedPass.txHash)} target="_blank" rel="noreferrer" className="text-link">
                         View approval <ExternalLink size={14} />

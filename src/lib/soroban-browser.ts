@@ -285,13 +285,16 @@ export async function executeOwnerAddRule(input: {
   spenderSignerType: "webauthn" | "ed25519";
   spenderPublicKeyHex: string;
   spenderCredentialId?: string;
-}): Promise<SponsorResult & { contextRuleId?: number }> {
+  policyContractId?: string;
+}): Promise<SponsorResult & { contextRuleId?: number; policyContractId: string }> {
   const signerConfig: LocalSignerConfig =
     input.ownerSigner ??
     (() => {
       if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
       return { signerType: "ed25519", secret: input.ownerSecret };
     })();
+  const policyContractId =
+    input.policyContractId ?? STELLAR_CONFIG.contracts.pausableSpendingLimit;
   const assetCfg = getAssetConfig(input.asset);
   const capStroops = BigInt(Math.round(input.dailyCap * 10_000_000));
   const slParams = createSpendingLimitParams(
@@ -310,7 +313,7 @@ export async function executeOwnerAddRule(input: {
   );
   const policiesScVal = xdr.ScVal.scvMap([
     new xdr.ScMapEntry({
-      key: Address.fromString(STELLAR_CONFIG.contracts.spendingLimit).toScVal(),
+      key: Address.fromString(policyContractId).toScVal(),
       val: xdr.ScVal.scvMap([
         new xdr.ScMapEntry({
           key: xdr.ScVal.scvSymbol("period_ledgers"),
@@ -360,7 +363,85 @@ export async function executeOwnerAddRule(input: {
       // Caller can fallback to reading context_rules_count - 1
     }
   }
-  return { ...sponsored, contextRuleId };
+  return { ...sponsored, contextRuleId, policyContractId };
+}
+
+/**
+ * Owner-signed on-chain pause(contextRuleId, vaultContractId) on PausableSpendingLimit.
+ * Preserves the rule and its rolling-window spent history.
+ */
+export async function executeOwnerPauseRule(input: {
+  vaultContractId: string;
+  ownerSecret?: string;
+  ownerSigner?: LocalSignerConfig;
+  contextRuleId: number;
+  policyContractId?: string;
+}): Promise<SponsorResult> {
+  const signerConfig: LocalSignerConfig =
+    input.ownerSigner ??
+    (() => {
+      if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
+      return { signerType: "ed25519", secret: input.ownerSecret };
+    })();
+  const policyContractId =
+    input.policyContractId ?? STELLAR_CONFIG.contracts.pausableSpendingLimit;
+
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    policyContractId,
+    "pause",
+    [
+      nativeToScVal(input.contextRuleId, { type: "u32" }),
+      Address.fromString(input.vaultContractId).toScVal(),
+    ]
+  );
+
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [0],
+    signerConfig,
+  });
+
+  return submitToSponsor(func, signedAuth);
+}
+
+/**
+ * Owner-signed on-chain unpause(contextRuleId, vaultContractId) on PausableSpendingLimit.
+ * Resumes spending while keeping prior spent amount intact.
+ */
+export async function executeOwnerUnpauseRule(input: {
+  vaultContractId: string;
+  ownerSecret?: string;
+  ownerSigner?: LocalSignerConfig;
+  contextRuleId: number;
+  policyContractId?: string;
+}): Promise<SponsorResult> {
+  const signerConfig: LocalSignerConfig =
+    input.ownerSigner ??
+    (() => {
+      if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
+      return { signerType: "ed25519", secret: input.ownerSecret };
+    })();
+  const policyContractId =
+    input.policyContractId ?? STELLAR_CONFIG.contracts.pausableSpendingLimit;
+
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    policyContractId,
+    "unpause",
+    [
+      nativeToScVal(input.contextRuleId, { type: "u32" }),
+      Address.fromString(input.vaultContractId).toScVal(),
+    ]
+  );
+
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [0],
+    signerConfig,
+  });
+
+  return submitToSponsor(func, signedAuth);
 }
 
 /**

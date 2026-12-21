@@ -10,6 +10,8 @@
   },
   "contracts": {
     "spendingLimit": "CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5",
+    "pausableSpendingLimit": "CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG",
+    "pausableSpendingLimitWasmHash": "a21a911ff06627252189c4da365ff01b4d0e900d1aa1e5fde3c8d041f885fdc6",
     "weightedThreshold": "CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE",
     "threshold": "CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S",
     "webauthnVerifier": "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
@@ -30,6 +32,20 @@
     "approvedSpendTx": "88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7",
     "approvedSpendLedger": 6351076,
     "approvedSpendAmount": "0.5000000"
+  },
+  "verifiedPausablePolicyProof": {
+    "policyContractId": "CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG",
+    "policyWasmHash": "a21a911ff06627252189c4da365ff01b4d0e900d1aa1e5fde3c8d041f885fdc6",
+    "uploadTx": "01755ff3c1f4e35bafa552d592a905fc77adbfaee07c0c904ead9d68ca8aa504",
+    "deployPolicyTx": "a5610d72e9a8eadef8a0c441c92095f4166402beb4d9be7c8dd227fac1039935",
+    "testVaultContractId": "CCUXV2GVGQ2KVDUQBH66TINJW4TMMDAUM2PYJRSK6IP6M6OBLOYIO3Y7",
+    "deployVaultTx": "4d267d1c089070a6b590ec21f28ab54a6fb5e01098e43c07a3ad0200a3055b20",
+    "addRuleTx": "96f0c10a9a21df0e6aeba4cbc495dc397d2733e38bb6abc3c478db3c2d4680f5",
+    "spend1_5XlmTx": "a860fdfb71c516c2bc77d018385dd1f4e4041d22308cbe2daf494e8463717dc4",
+    "pauseTx": "de054a52be1c86139751ac83acccd632511c9b15cfcd7f47f25c06439d9dc6f9",
+    "unpauseTx": "316101dec8e1d612908eb1b8200f8c021488365d16761d01663530e53431dd25",
+    "spentPreservedAfterUnpauseStroops": "15000000",
+    "spendRemaining3_5XlmTx": "03bde5417280f49c903f9beee46a099cf3574c20a23fdf686224e7a3b8e266e3"
   },
   "txHashes": {
     "deploy": "146dcc1843977e43ec5c897a5a72a9449307533b1cd615377fa23b65ca2cbf41",
