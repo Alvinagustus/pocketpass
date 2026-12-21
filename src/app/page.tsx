@@ -930,6 +930,7 @@ function CardStudioInner() {
   }
 
   const assetCfg = getAssetConfig(activeAsset);
+  const isOwner = tab === "owner";
 
   const seenTx = new Set<string>();
   const mergedEntries: ActivityEntry[] = [];
@@ -937,8 +938,10 @@ function CardStudioInner() {
     if (e.txHash) seenTx.add(e.txHash);
     mergedEntries.push(e);
   }
-  for (const p of visiblePasses) {
+  const activityPasses = isOwner ? ownerPasses : selectedPass ? [selectedPass] : [];
+  for (const p of activityPasses) {
     const dest = p.vaultContractId ?? activeContractId;
+    if (activeContractId && dest && dest !== activeContractId) continue;
     if (p.txHash && !seenTx.has(p.txHash)) {
       seenTx.add(p.txHash);
       mergedEntries.push({
@@ -969,7 +972,9 @@ function CardStudioInner() {
         amountUsdc: p.dailyCapUsdc,
         assetUnit: p.asset ?? "XLM",
         destination: dest,
-        detail: "Spending paused on-chain. You can unfreeze it anytime.",
+        detail: isOwner
+          ? "Spending paused on-chain. You can unfreeze it anytime."
+          : "Spending is paused by the owner.",
         txHash: p.freezeTxHash,
       });
     }
@@ -1005,7 +1010,6 @@ function CardStudioInner() {
     authDigestScheme: "protocol-27-preimage-v1",
   };
 
-  const isOwner = tab === "owner";
   const vaultState = liveChain?.contractId === activeContractId ? liveChain : null;
   const passState = vaultState?.ruleId === activeRuleId ? vaultState : null;
   const frozen = Boolean(selectedPass?.frozen || (passState && !passState.ruleActive));
