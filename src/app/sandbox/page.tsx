@@ -557,7 +557,7 @@ export default function SandboxPage() {
       }
       pushLog({
         tone: "ok",
-        title: "Protocol 30 CAP-84 Top-Up (+1 XLM)",
+        title: "Vault Funded via CAP-84 W... (+1 XLM)",
         detail: `Routed directly to muxed pass address ${muxedPassAddress.slice(0, 12)}...${muxedPassAddress.slice(-6)} with no memo.`,
         txHash: res.hash,
       });
@@ -725,14 +725,14 @@ export default function SandboxPage() {
             {muxedPassAddress && (
               <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-teal-950">Protocol 30 Native (CAP-84 W...)</span>
+                  <span className="font-semibold text-teal-950">Refund / Fund Vault (Protocol 30 CAP-84)</span>
                   <span className="rounded-full bg-teal-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-teal-900">
                     muxId={ruleId}
                   </span>
                 </div>
                 <p className="truncate font-mono text-[11px] text-teal-800">{muxedPassAddress}</p>
                 <p className="text-[11px] leading-relaxed text-teal-900/80">
-                  Adds +1 XLM to the vault balance via muxId={ruleId} without a memo (daily cap stays {dailyCapXlm} XLM/day).
+                  Routes +1 XLM into the Owner Vault tagged to Pass #{ruleId} (no memo). Daily spending cap stays {dailyCapXlm} XLM/day.
                 </p>
                 <button
                   type="button"
@@ -745,11 +745,11 @@ export default function SandboxPage() {
                   ) : (
                     <Sparkles size={14} />
                   )}
-                  Top-Up +1 XLM via W... (CAP-84)
+                  Fund / Refund Vault +1 XLM via W... (CAP-84)
                 </button>
                 {lastCap84Tx && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-900">
-                    <span>✓ Top-up #{lastCap84Tx.count} confirmed (+1 XLM)</span>
+                    <span>✓ Vault funded +1 XLM (tagged muxId={ruleId})</span>
                     <a
                       href={getExplorerTxUrl(lastCap84Tx.hash)}
                       target="_blank"

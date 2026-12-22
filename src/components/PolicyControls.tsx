@@ -75,8 +75,11 @@ export function PolicyControls({
       {muxedTopUpAddress && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-200/80 bg-teal-50/60 px-3 py-2 text-xs">
           <div className="min-w-0">
-            <p className="font-semibold text-teal-950">Protocol 30 CAP-84 Top-Up</p>
+            <p className="font-semibold text-teal-950">Refund / Fund Vault (Protocol 30 CAP-84)</p>
             <p className="truncate font-mono text-teal-800">{muxedTopUpAddress}</p>
+            <p className="mt-0.5 text-[11px] text-teal-900/80">
+              Routes XLM/USDC into your vault tagged to this pass (no memo needed).
+            </p>
           </div>
           <button
             type="button"
