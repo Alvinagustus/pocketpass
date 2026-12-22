@@ -22,7 +22,7 @@ const DeployBodySchema = z.object({
 });
 
 const DEPLOY_WINDOW_SECONDS = 3600;
-const DEPLOY_MAX_PER_IP = 5;
+const DEPLOY_MAX_PER_IP = 10;
 
 function hexToBuffer(hex: string): Buffer {
   return Buffer.from(hex.replace(/^0x/i, ""), "hex");

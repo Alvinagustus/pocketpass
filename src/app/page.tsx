@@ -31,6 +31,7 @@ import { PassPreview, PocketPassBrand, TactileCard } from "@/components/TactileC
 import { ApprovalBanner } from "@/components/ApprovalBanner";
 import { PolicyControls } from "@/components/PolicyControls";
 import { ActivityLog, displayError, type ActivityEntry } from "@/components/ActivityLog";
+import { StatusStrip } from "@/components/StatusStrip";
 import { isValidStellarDestination } from "@/lib/policies";
 import { parseSep7PayUri } from "@/lib/sep7";
 import {
@@ -210,19 +211,24 @@ function Welcome({
           <p className="max-w-[27rem] text-base leading-relaxed text-slate-600 max-md:mx-auto lg:text-lg">
             Let someone spend XLM or USDC from your vault. You set the daily limit and can freeze their pass anytime.
           </p>
-          {hasVault ? (
-            <button type="button" onClick={onOpenStudio} className="action primary group mt-6 min-h-14 gap-3 px-6 text-base sm:mt-8">
-              <CreditCard className="size-5" />
-              Open Owner Studio
-              <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
-            </button>
-          ) : (
-            <button type="button" disabled={deploying} onClick={onCreate} className="action primary group mt-6 min-h-14 gap-3 px-6 text-base sm:mt-8">
-              {deploying ? <Loader2 className="animate-spin" /> : <Fingerprint className="size-5" />}
-              {deploying ? "Creating vault..." : "Create Owner Vault"}
-              <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
-            </button>
-          )}
+          <div className="mt-6 flex flex-wrap items-center gap-3 max-md:justify-center sm:mt-8">
+            {hasVault ? (
+              <button type="button" onClick={onOpenStudio} className="action primary group min-h-14 gap-3 px-6 text-base">
+                <CreditCard className="size-5" />
+                Open Owner Studio
+                <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
+              </button>
+            ) : (
+              <button type="button" disabled={deploying} onClick={onCreate} className="action primary group min-h-14 gap-3 px-6 text-base">
+                {deploying ? <Loader2 className="animate-spin" /> : <Fingerprint className="size-5" />}
+                {deploying ? "Creating vault..." : "Create Owner Vault"}
+                <ArrowRight className="ml-2 transition-transform group-hover:translate-x-1" />
+              </button>
+            )}
+            <Link href="/sandbox" className="action secondary min-h-14 gap-2 px-5 text-sm font-semibold">
+              Try 60-Second Solo Judge Demo (No Touch ID)
+            </Link>
+          </div>
         </div>
         <PassPreview />
       </section>
@@ -689,6 +695,7 @@ function CardStudioInner() {
           policyContractId: result.policyContractId,
           validUntilLedger: result.validUntilLedger,
           txHash: result.hash,
+          sasCode: claim.sasCode,
         }),
       });
       if (!burnRes.ok) {
@@ -1693,6 +1700,7 @@ function CardStudioInner() {
           <ActivityLog entries={mergedEntries} />
         </>
       )}
+      <StatusStrip />
       <footer className="flex items-center justify-center gap-2 py-3 text-center text-xs font-medium text-slate-600">
         Testnet only · No real funds are used
       </footer>

@@ -3,59 +3,79 @@
 **Non-custodial, capped, hardware Passkey spending passes on Stellar Testnet.**
 
 Live app: https://pocketpass-delta.vercel.app
+60-Second Solo Judge Sandbox (no Touch ID required): https://pocketpass-delta.vercel.app/sandbox
 
-Built for **Stellar Hacks: Full Orbit** using **zero custom Rust**: every vault, daily cap, freeze/unfreeze action, and gasless payment runs directly on OpenZeppelin v0.8.0 Smart Accounts and `SpendingLimit` policy contracts on Stellar Soroban Testnet.
+Built for **Stellar Hacks: Full Orbit** on **OpenZeppelin v0.8.0 Smart Accounts** plus a custom Rust **`PausableSpendingLimit`** Soroban policy contract (`contracts/pausable-spending-limit/src/lib.rs`) that pauses and resumes spending passes without deleting rules or resetting rolling-window spent history.
+
+## 10-Second Judge Verification
+
+Run one command locally to verify the deployed policy contract and every recorded Testnet transaction live:
+
+```bash
+pnpm verify:testnet
+```
+
+| Proof Item | Verified Stellar Testnet Link | Notes |
+| :--- | :--- | :--- |
+| **`PausableSpendingLimit` Contract** | [`CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG`](https://stellar.expert/explorer/testnet/contract/CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG) | Custom Rust policy contract (WASM `a21a911ff066...885fdc6`) |
+| **Hardware WebAuthn Spend (0.5 XLM)** | [`88b271066735...05a7f7`](https://stellar.expert/explorer/testnet/tx/88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7) | Ledger `#6351076`, Android Chrome P-256 Passkey, 0 XLM spender gas |
+| **Policy WASM Upload** | [`01755ff3c1f4...8aa504`](https://stellar.expert/explorer/testnet/tx/01755ff3c1f4e35bafa552d592a905fc77adbfaee07c0c904ead9d68ca8aa504) | Uploaded optimized `pausable_spending_limit.wasm` |
+| **Policy Contract Deploy** | [`a5610d72e9a8...039935`](https://stellar.expert/explorer/testnet/tx/a5610d72e9a8eadef8a0c441c92095f4166402beb4d9be7c8dd227fac1039935) | Deployed `CBWPRH...EPHIG` on Testnet |
+| **Test Vault Deploy** | [`4d267d1c0890...055b20`](https://stellar.expert/explorer/testnet/tx/4d267d1c089070a6b590ec21f28ab54a6fb5e01098e43c07a3ad0200a3055b20) | Vault [`CCUXV2...IO3Y7`](https://stellar.expert/explorer/testnet/contract/CCUXV2GVGQ2KVDUQBH66TINJW4TMMDAUM2PYJRSK6IP6M6OBLOYIO3Y7) |
+| **Add Pausable Rule (5 XLM/day)** | [`96f0c10a9a21...d680f5`](https://stellar.expert/explorer/testnet/tx/96f0c10a9a21df0e6aeba4cbc495dc397d2733e38bb6abc3c478db3c2d4680f5) | Installed `PausableSpendingLimit` on rule `#1` |
+| **Partial Spend (1.5 XLM)** | [`a860fdfb71c5...3717dc4`](https://stellar.expert/explorer/testnet/tx/a860fdfb71c516c2bc77d018385dd1f4e4041d22308cbe2daf494e8463717dc4) | `spent = 15_000_000` stroops |
+| **On-Chain `pause()`** | [`de054a52be1c...9dc6f9`](https://stellar.expert/explorer/testnet/tx/de054a52be1c86139751ac83acccd632511c9b15cfcd7f47f25c06439d9dc6f9) | Blocks spends with `PassPaused (3250)` |
+| **On-Chain `unpause()`** | [`316101dec8e1...31dd25`](https://stellar.expert/explorer/testnet/tx/316101dec8e1d612908eb1b8200f8c021488365d16761d01663530e53431dd25) | `spent` preserved at `15_000_000` (not reset to 0) |
+| **Spend Remaining (3.5 XLM)** | [`03bde5417280...e266e3`](https://stellar.expert/explorer/testnet/tx/03bde5417280f49c903f9beee46a099cf3574c20a23fdf686224e7a3b8e266e3) | Exact cap reached (`1.5 + 3.5 = 5.0 XLM`) |
+| **Two-Party Ed25519 Approval** | [`4f047a7416aa...62f461`](https://stellar.expert/explorer/testnet/tx/4f047a7416aa2e990a99b4be35a8852391169e07d575262fa84d443b0862f461) | Solo/non-WebAuthn signer approval proof |
+| **Two-Party Ed25519 Spend** | [`8e311576a74c...56bb2a`](https://stellar.expert/explorer/testnet/tx/8e311576a74c4a07d00e783e9c9a75c9439234e90b534507dc78cc8cb256bb2a) | Gasless Ed25519 spend proof |
+
+> **Reviewing in Chrome Incognito or a VM without Touch ID?** Open the **[60-Second Solo Judge Sandbox](https://pocketpass-delta.vercel.app/sandbox)** to run the full split-screen Owner/Spender flow (deploy, Friendbot XLM, 2-step SAS handshake, SEP-7 coffee shop payment, pause/unpause, and 4 live attack checks) on real Stellar Testnet with zero biometrics required.
 
 ## What PocketPass Solves
 
 Sharing a wallet with a family member, travel companion, or secondary device usually forces a bad choice: share a seed phrase, trust a custodial app, or manually send small transfers every day.
 
-PocketPass turns OpenZeppelin v0.8.0 Smart Account rules into a consumer-friendly **XLM and USDC spending pass**:
+PocketPass turns OpenZeppelin v0.8.0 Smart Account rules and our custom `PausableSpendingLimit` contract into a consumer-friendly **XLM and USDC spending pass**:
 
 1. **Passkey-First Owner Vault**: The Owner creates a Smart Account secured by a hardware-bound **WebAuthn P-256 Passkey** (FaceID, TouchID, Windows Hello, or Android screen lock). Zero private keys are stored on the server or in `localStorage`.
 2. **Self-Funded Balances (Zero Sponsor Drain)**: Owners fund their own Vault via SDF Friendbot (10 XLM on Testnet) or direct transfer from any Stellar wallet (`G...` or `C...`).
 3. **2-Step Anti-Hijack Invite (`/pass/[id]`)**: Invite links hold zero spending power. The recipient opens the link on their own device, registers their own Passkey (producing a deterministic 4-digit SAS code), and submits only their public key.
-4. **On-Chain Owner Approval & Single-Use Burn**: After verifying the 4-digit SAS code, the Owner approves with their Passkey, adding the recipient's key and `SpendingLimit` rule on-chain and immediately burning the invite link.
-5. **Gasless Spending, Hard Caps & Instant Freeze/Unfreeze**: Recipients pay any Stellar `G...` / `C...` address or SEP-7 `web+stellar:pay` URI with **0 XLM gas** using biometric verification. Overspends are rejected on-chain. Owners can **Freeze** (remove rule) and **Unfreeze** (re-add rule) anytime on-chain.
-
-## Verified Live Proof (Hardware WebAuthn Passkey)
-
-Tested end-to-end across a real laptop (Owner) and a real Android phone (Spender), with zero private keys in `localStorage`:
-
-- **Owner Passkey Vault**: [`CAVBF4GCGQEHN2SPOGATCJ5Y3RQYZSSCHKQMK6765P3G6BWRUXC24A5J`](https://stellar.expert/explorer/testnet/contract/CAVBF4GCGQEHN2SPOGATCJ5Y3RQYZSSCHKQMK6765P3G6BWRUXC24A5J)
-- **Spender Destination**: [`CBOG7X7FRJ2KFINWRFTMMNBAXGRYDBWEVLC4RG7JHG2LFMDAZPRB6UWU`](https://stellar.expert/explorer/testnet/contract/CBOG7X7FRJ2KFINWRFTMMNBAXGRYDBWEVLC4RG7JHG2LFMDAZPRB6UWU)
-- **Verified Gasless 0.5 XLM Spend TX (Android Passkey)**: [`88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7`](https://stellar.expert/explorer/testnet/tx/88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7) (ledger `#6351076`, confirmed `0.5000000` XLM transfer on Horizon API)
-- **Verified On-Chain Rejections**:
-  - Overspend (`4 XLM > 3 XLM` daily cap): blocked on-chain before valid spend.
-  - Post-freeze spend (`0.5 XLM` after Owner clicked Freeze): blocked on-chain immediately.
+4. **On-Chain Owner Approval & Single-Use Burn**: After verifying the 4-digit SAS code, the Owner approves with their Passkey, adding the recipient's key and `PausableSpendingLimit` rule on-chain and immediately burning the invite link.
+5. **Gasless Spending, Non-Resetting Pause/Unpause & In-Place Limit Updates**: Recipients pay any Stellar `G...` / `C...` address or SEP-7 `web+stellar:pay` URI with **0 XLM gas**. Owners can pause (`PassPaused #3250`), resume without resetting daily spent history, update the daily cap in place, set optional `valid_until` expiry, or revoke the pass anytime.
 
 ## Security Architecture
 
-- **WebAuthn P-256 Primary Signer**: Uses `crypto.subtle` to extract exact 65-byte uncompressed secp256r1 (`0x04...`) public keys and normalizes ASN.1 DER signatures to 64-byte low-S compact format (`src/lib/webauthn-p256.ts`). Ed25519 is offered strictly as a fallback for browsers without WebAuthn.
-- **Zero-Trust Auth & Redis Scoping**:
+- **Custom Rust `PausableSpendingLimit` Policy**: Wraps OpenZeppelin `stellar-accounts = "0.8.0"` `spending_limit` with persistent per-`(smart_account, context_rule_id)` pause flags, tested with 9 adversarial Rust unit tests (`cargo test`).
+- **WebAuthn P-256 Primary Signer**: Uses `crypto.subtle` to extract exact 65-byte uncompressed secp256r1 (`0x04...`) public keys and normalizes ASN.1 DER signatures to 64-byte low-S compact format (`src/lib/webauthn-p256.ts`). Ed25519 is offered for browsers without WebAuthn and the `/sandbox` demo.
+- **Relay XDR Inspection (`/api/relay`)**: Parses incoming XDR with `@stellar/stellar-sdk` before forwarding to OpenZeppelin Channels. Allows only `InvokeHostFunction` operations targeting allowlisted PocketPass/OZ/SAC contracts or known Smart Account methods, enforces a hard fee ceiling (`5,000,000` stroops), and rejects `AccountMerge`, `SetOptions`, fee bumps, and unlisted contracts.
+- **Zero-Trust Auth, SAS Lockout & Redis Scoping**:
   - `GET /api/claims` requires `?vault=<C...>` and `x-vault-token` (`HTTP 401` otherwise). Uses per-vault Redis Sets (`SMEMBERS`) with no global `KEYS *` scans.
-  - `POST /api/claims/[id]` (`approve`, `reject`, `freeze`, `unfreeze`) requires matching `x-vault-token` (`HTTP 401` otherwise).
+  - `POST /api/claims/[id]` requires matching `x-vault-token` (`HTTP 401` otherwise). Enforces single-use burn, 15-minute TTL, and **max 3 failed SAS attempts lockout** (`HTTP 423`, `SAS_LOCKED`).
   - Public `GET /api/claims/[id]` redacts `sasCode`, `publicKey`, and `credentialId` unless authenticated with `x-vault-token` (Owner) or `x-claim-token` (Recipient).
 - **Global Upstash Redis Rate Limiting**: Sliding-window `INCR` + `EXPIRE` rate limits across `/api/account/deploy`, `/api/claims`, `/api/tx/sponsor`, and `/api/relay`.
 - **Hardened HTTP Headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`.
 - **Gas-Only Server Sponsor**: Server routes only pay XLM transaction fees for already client-signed authorization entries and never hold user signing keys.
 
-## Verified Stellar Testnet Contracts (OZ v0.8.0)
+## Verified Stellar Testnet Contracts
 
 | Component | Testnet Contract ID |
 | :--- | :--- |
-| **SpendingLimit Policy** | `CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5` |
-| **WeightedThreshold Policy** | `CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE` |
-| **Threshold Policy** | `CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S` |
-| **WebAuthn Verifier** | `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F` |
-| **Ed25519 Verifier** | `CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4` |
+| **PausableSpendingLimit (Custom Rust)** | `CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG` |
+| **SpendingLimit Policy (OZ v0.8.0 legacy)** | `CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5` |
+| **WeightedThreshold Policy (OZ v0.8.0)** | `CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE` |
+| **Threshold Policy (OZ v0.8.0)** | `CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S` |
+| **WebAuthn Verifier (OZ v0.8.0)** | `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F` |
+| **Ed25519 Verifier (OZ v0.8.0)** | `CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4` |
 | **Native XLM SAC** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
 | **USDC SAC (Testnet)** | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
 
-## Honest Boundaries
+## Honest Security Boundaries
 
 - **Stellar Testnet only**: Payments work exclusively on Stellar Testnet (`G...` / `C...` addresses and `web+stellar:pay` SEP-7 URIs), not Visa/Mastercard rails.
-- **USDC funding**: Both `XLM` and `USDC` are supported across Vault state reads, invites, rules, and transfers. Because SDF Friendbot funds only XLM, live Testnet USDC transfers require funding a `G...` account with a USDC trustline (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) from `https://faucet.circle.com/` first, then transferring to the Vault `C...`.
+- **`smart-account-kit` is unaudited**: PocketPass uses `smart-account-kit@0.11.1` and `smart-account-kit-bindings@0.6.0` for hackathon Testnet flows; treat as unaudited software before any mainnet funds.
+- **OpenZeppelin v0.8.0 `spending_limit` constraints**: The underlying policy meters direct SAC `transfer` calls only (not `approve` or indirect DeFi outflows) and caps rolling history at `MAX_HISTORY_ENTRIES = 815`.
+- **Start with 1-click XLM**: Both `XLM` and `USDC` are supported across Vault state reads, invites, rules, and transfers. Because SDF Friendbot funds only XLM, start testing with 1-click XLM. Live Testnet USDC transfers require funding a `G...` account with a USDC trustline (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) from `https://faucet.circle.com/` (manual Captcha), then transferring to the Vault `C...`.
 
 ## Local Development
 
@@ -63,8 +83,16 @@ Tested end-to-end across a real laptop (Owner) and a real Android phone (Spender
 pnpm install --frozen-lockfile
 cp .env.example .env.local
 pnpm test
+pnpm verify:testnet
 pnpm build
 pnpm dev
+```
+
+To run the custom Rust policy contract tests:
+
+```bash
+cd contracts/pausable-spending-limit
+cargo test
 ```
 
 Required environment variables for full live functionality:

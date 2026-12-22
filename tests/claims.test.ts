@@ -166,4 +166,69 @@ describe("2-Step Claim Handshake state machine & Owner Auth", () => {
       )
     ).rejects.toMatchObject({ code: "EXPIRED" });
   });
+
+  it("locks and burns claim after 3 failed SAS verification attempts", async () => {
+    const t0 = 1_700_000_000_000;
+    const created = await createClaim(
+      { label: "SAS Guard", asset: "XLM", dailyCapUsdc: 5, vaultContractId: SAMPLE_VAULT },
+      t0,
+      OWNER_TOKEN
+    );
+    const { claim: pending } = await submitClaim(
+      created.id,
+      { publicKey: SAMPLE_PUBKEY, deviceLabel: "Judge Browser" },
+      t0 + 1000
+    );
+    const wrongCode = pending.sasCode === "0000" ? "9999" : "0000";
+
+    // Strike 1
+    await expect(
+      resolveClaim(created.id, { action: "approve", sasCode: wrongCode }, t0 + 2000, OWNER_TOKEN)
+    ).rejects.toMatchObject({ code: "SAS_MISMATCH", httpStatus: 400 });
+
+    // Strike 2
+    await expect(
+      resolveClaim(created.id, { action: "approve", sasCode: wrongCode }, t0 + 3000, OWNER_TOKEN)
+    ).rejects.toMatchObject({ code: "SAS_MISMATCH", httpStatus: 400 });
+
+    // Strike 3 locks and burns
+    await expect(
+      resolveClaim(created.id, { action: "approve", sasCode: wrongCode }, t0 + 4000, OWNER_TOKEN)
+    ).rejects.toMatchObject({ code: "SAS_LOCKED", httpStatus: 423 });
+
+    const locked = await getClaim(created.id, t0 + 5000);
+    expect(locked?.status).toBe("REJECTED");
+    expect(locked?.sasLocked).toBe(true);
+
+    // Even the correct SAS code cannot approve after lockout
+    await expect(
+      resolveClaim(
+        created.id,
+        { action: "approve", sasCode: pending.sasCode },
+        t0 + 6000,
+        OWNER_TOKEN
+      )
+    ).rejects.toMatchObject({ code: "SAS_LOCKED", httpStatus: 423 });
+  });
+
+  it("approves cleanly when the matching 4-digit SAS code is supplied", async () => {
+    const t0 = 1_700_000_000_000;
+    const created = await createClaim(
+      { label: "SAS Match", asset: "XLM", dailyCapUsdc: 5, vaultContractId: SAMPLE_VAULT },
+      t0,
+      OWNER_TOKEN
+    );
+    const { claim: pending } = await submitClaim(
+      created.id,
+      { publicKey: SAMPLE_PUBKEY, deviceLabel: "Judge Browser" },
+      t0 + 1000
+    );
+    const approved = await resolveClaim(
+      created.id,
+      { action: "approve", sasCode: pending.sasCode, contextRuleId: 1, txHash: "d".repeat(64) },
+      t0 + 2000,
+      OWNER_TOKEN
+    );
+    expect(approved.status).toBe("APPROVED");
+  });
 });

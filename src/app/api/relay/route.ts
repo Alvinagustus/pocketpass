@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { STELLAR_CONFIG } from "@/lib/stellar-config";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { validateRelayPayload } from "@/lib/relay-guard";
 
 const RelayBodySchema = z
   .object({
@@ -69,6 +70,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const guard = validateRelayPayload(parsed.data);
+  if (!guard.ok) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "RELAY_POLICY_REJECTED",
+        error: guard.reason,
+      },
+      { status: 403 }
+    );
+  }
+
   try {
     const upstream = await fetch(STELLAR_CONFIG.relayerBaseUrl, {
       method: "POST",
@@ -79,6 +92,21 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify(parsed.data),
       cache: "no-store",
     });
+
+    if (upstream.status === 429 || upstream.status >= 500) {
+      return NextResponse.json(
+        {
+          success: false,
+          errorCode: upstream.status === 429 ? "RELAYER_RATE_LIMITED" : "RELAYER_UNAVAILABLE",
+          retryable: true,
+          error:
+            upstream.status === 429
+              ? "OpenZeppelin Channels relayer is temporarily rate limited. Please retry shortly."
+              : "OpenZeppelin Channels relayer is temporarily unavailable. Please retry shortly.",
+        },
+        { status: upstream.status }
+      );
+    }
 
     const data = await upstream.json().catch(() => ({
       success: false,

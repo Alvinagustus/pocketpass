@@ -3,6 +3,7 @@ import { z } from "zod";
 import { STELLAR_CONFIG, type AssetCode } from "./stellar-config";
 
 export const CLAIM_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const MAX_SAS_ATTEMPTS = 3;
 
 export type ClaimStatus =
   | "PENDING_CLAIM"
@@ -34,6 +35,8 @@ export interface ClaimRecord {
   credentialId?: string;
   deviceLabel?: string;
   sasCode?: string;
+  sasAttempts?: number;
+  sasLocked?: boolean;
   keyFingerprint?: string;
   submittedAt?: number;
   // Set when finalized/burned on-chain
@@ -98,6 +101,7 @@ export const ResolveClaimSchema = z.discriminatedUnion("action", [
     policyContractId: z.string().trim().min(16).max(64).optional(),
     validUntilLedger: z.number().int().positive().optional(),
     txHash: z.string().trim().min(16).max(128).optional(),
+    sasCode: z.string().trim().regex(/^\d{4}$/, "SAS code must be 4 digits.").optional(),
   }),
   z.object({
     action: z.literal("reject"),
@@ -469,6 +473,13 @@ export async function resolveClaim(
     await writeRecord(revokedRecord);
     return revokedRecord;
   }
+  if (current.sasLocked && parsed.action === "approve") {
+    throw new ClaimError(
+      "SAS_LOCKED",
+      "Too many failed SAS verification attempts. Invite has been locked.",
+      423
+    );
+  }
   if (current.status === "APPROVED" || current.status === "REJECTED") {
     throw new ClaimError(
       "ALREADY_BURNED",
@@ -484,6 +495,39 @@ export async function resolveClaim(
         "Cannot approve a claim before the recipient submits their passkey.",
         409
       );
+    }
+    if (parsed.sasCode !== undefined) {
+      const providedBuf = Buffer.from(parsed.sasCode, "utf8");
+      const expectedBuf = Buffer.from(current.sasCode ?? "", "utf8");
+      const match =
+        providedBuf.length === expectedBuf.length &&
+        timingSafeEqual(providedBuf, expectedBuf);
+      if (!match) {
+        const attempts = (current.sasAttempts ?? 0) + 1;
+        if (attempts >= MAX_SAS_ATTEMPTS) {
+          await writeRecord({
+            ...current,
+            sasAttempts: attempts,
+            sasLocked: true,
+            status: "REJECTED",
+            resolvedAt: now,
+          });
+          throw new ClaimError(
+            "SAS_LOCKED",
+            "Too many failed SAS verification attempts. Invite locked and burned.",
+            423
+          );
+        }
+        await writeRecord({
+          ...current,
+          sasAttempts: attempts,
+        });
+        throw new ClaimError(
+          "SAS_MISMATCH",
+          `SAS code mismatch (${attempts}/${MAX_SAS_ATTEMPTS} attempts).`,
+          400
+        );
+      }
     }
     const updated: ClaimRecord = {
       ...current,
@@ -515,7 +559,9 @@ export class ClaimError extends Error {
       | "EXPIRED"
       | "INVALID_STATE"
       | "ALREADY_BURNED"
-      | "UNAUTHORIZED",
+      | "UNAUTHORIZED"
+      | "SAS_MISMATCH"
+      | "SAS_LOCKED",
     message: string,
     public readonly httpStatus: number
   ) {

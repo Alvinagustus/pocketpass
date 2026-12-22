@@ -307,4 +307,360 @@ mod test {
         let res = client.try_pause(&99, &smart_account);
         assert!(res.is_err());
     }
+
+    #[test]
+    fn unauthorized_caller_rejected_on_pause_unpause_and_set_limit() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+
+        // Clear mocked auths so calls without smart_account authorization must fail
+        e.mock_auths(&[]);
+        assert!(client.try_pause(&1, &smart_account).is_err());
+        assert!(client.try_unpause(&1, &smart_account).is_err());
+        assert!(client
+            .try_set_spending_limit(&25_000_000, &rule, &smart_account)
+            .is_err());
+    }
+
+    #[test]
+    fn spend_while_paused_returns_pass_paused_3250_without_mutating_history() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+        let signers = make_signers(&e, &recipient);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 15_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        client.pause(&1, &smart_account);
+
+        let paused_res = client.try_enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 5_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        assert_eq!(
+            paused_res,
+            Err(Ok(soroban_sdk::Error::from_contract_error(
+                PausableSpendingLimitError::PassPaused as u32
+            )))
+        );
+        assert_eq!(
+            client.get_spending_limit_data(&1, &smart_account).cached_total_spent,
+            15_000_000
+        );
+    }
+
+    #[test]
+    fn rolling_window_boundary_across_pause_mid_window_vs_post_window() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+        let signers = make_signers(&e, &recipient);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+
+        // Spend 2.0 XLM at ledger 1000
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 20_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+
+        // Pause at ledger 1500, advance mid-window to 5000, unpause
+        e.ledger().set_sequence_number(1500);
+        client.pause(&1, &smart_account);
+        e.ledger().set_sequence_number(5000);
+        client.unpause(&1, &smart_account);
+
+        // Still inside the rolling window: 4.0 XLM fails, 3.0 XLM succeeds
+        assert!(client
+            .try_enforce(
+                &make_transfer_context(&e, &token, &smart_account, &recipient, 40_000_000),
+                &signers,
+                &rule,
+                &smart_account,
+            )
+            .is_err());
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 30_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+
+        // Pause again and advance past the full rolling window
+        client.pause(&1, &smart_account);
+        e.ledger().set_sequence_number(5000 + 17_280);
+        client.unpause(&1, &smart_account);
+
+        // Post-window: full 5.0 XLM allowance is available again
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 50_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        assert_eq!(
+            client.get_spending_limit_data(&1, &smart_account).cached_total_spent,
+            50_000_000
+        );
+    }
+
+    #[test]
+    fn uninstall_clears_paused_flag_and_reinstall_starts_unpaused() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+        let signers = make_signers(&e, &recipient);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+        client.pause(&1, &smart_account);
+        assert!(client.is_paused(&1, &smart_account));
+
+        client.uninstall(&rule, &smart_account);
+        assert!(!client.is_paused(&1, &smart_account));
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+        assert!(!client.is_paused(&1, &smart_account));
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 10_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+    }
+
+    #[test]
+    fn multi_rule_and_multi_account_storage_isolation() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let acct_a = Address::generate(&e);
+        let acct_b = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule_1 = make_context_rule(&e, 1, &token);
+        let rule_2 = make_context_rule(&e, 2, &token);
+        let signers = make_signers(&e, &recipient);
+        let params = SpendingLimitAccountParams {
+            spending_limit: 50_000_000,
+            period_ledgers: 17_280,
+        };
+
+        client.install(&params, &rule_1, &acct_a);
+        client.install(&params, &rule_2, &acct_a);
+        client.install(&params, &rule_1, &acct_b);
+
+        // Pause only (acct_a, 1)
+        client.pause(&1, &acct_a);
+        assert!(client.is_paused(&1, &acct_a));
+        assert!(!client.is_paused(&2, &acct_a));
+        assert!(!client.is_paused(&1, &acct_b));
+
+        assert_eq!(
+            client.try_enforce(
+                &make_transfer_context(&e, &token, &acct_a, &recipient, 5_000_000),
+                &signers,
+                &rule_1,
+                &acct_a,
+            ),
+            Err(Ok(soroban_sdk::Error::from_contract_error(
+                PausableSpendingLimitError::PassPaused as u32
+            )))
+        );
+
+        // Other rule on same account and same rule on different account still work
+        client.enforce(
+            &make_transfer_context(&e, &token, &acct_a, &recipient, 5_000_000),
+            &signers,
+            &rule_2,
+            &acct_a,
+        );
+        client.enforce(
+            &make_transfer_context(&e, &token, &acct_b, &recipient, 5_000_000),
+            &signers,
+            &rule_1,
+            &acct_b,
+        );
+    }
+
+    #[test]
+    fn overspend_rejection_preserves_remaining_allowance() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+        let signers = make_signers(&e, &recipient);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 20_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        assert!(client
+            .try_enforce(
+                &make_transfer_context(&e, &token, &smart_account, &recipient, 40_000_000),
+                &signers,
+                &rule,
+                &smart_account,
+            )
+            .is_err());
+        assert_eq!(
+            client.get_spending_limit_data(&1, &smart_account).cached_total_spent,
+            20_000_000
+        );
+
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 30_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        assert_eq!(
+            client.get_spending_limit_data(&1, &smart_account).cached_total_spent,
+            50_000_000
+        );
+    }
+
+    #[test]
+    fn set_spending_limit_updates_cap_without_resetting_spent_history() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+        let signers = make_signers(&e, &recipient);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 20_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+
+        client.set_spending_limit(&30_000_000, &rule, &smart_account);
+        let data = client.get_spending_limit_data(&1, &smart_account);
+        assert_eq!(data.cached_total_spent, 20_000_000);
+
+        // 1.5 XLM fails (2.0 + 1.5 > 3.0), 1.0 XLM succeeds (2.0 + 1.0 = 3.0)
+        assert!(client
+            .try_enforce(
+                &make_transfer_context(&e, &token, &smart_account, &recipient, 15_000_000),
+                &signers,
+                &rule,
+                &smart_account,
+            )
+            .is_err());
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 10_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+    }
 }

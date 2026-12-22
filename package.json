@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:testnet": "node scripts/verify-testnet.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0",
