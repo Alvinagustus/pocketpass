@@ -1293,7 +1293,8 @@ function CardStudioInner() {
           </button>
         </nav>
         <span className="badge justify-self-end border border-line bg-white/60 text-slate-700">
-          <span className="size-2 rounded-full bg-brand" /> Stellar Testnet
+          <span className="size-2 rounded-full bg-brand" />{" "}
+          {STELLAR_CONFIG.network === "mainnet" ? "Stellar Mainnet" : "Stellar Testnet"}
         </span>
       </header>
 
@@ -1800,8 +1801,20 @@ function CardStudioInner() {
         </>
       )}
       <StatusStrip />
-      <footer className="flex items-center justify-center gap-2 py-3 text-center text-xs font-medium text-slate-600">
-        Testnet only · No real funds are used
+      <footer className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-3 text-center text-xs font-medium text-slate-600">
+        <span>
+          {STELLAR_CONFIG.network === "mainnet"
+            ? "Stellar Mainnet · Real funds active"
+            : "Testnet default · No real funds are used"}
+        </span>
+        <span aria-hidden="true">·</span>
+        <Link href="/sandbox" className="underline decoration-slate-300 underline-offset-4 transition hover:text-slate-900">
+          60s Judge Sandbox
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link href="/mainnet" className="underline decoration-slate-300 underline-offset-4 transition hover:text-slate-900">
+          Mainnet Roadmap
+        </Link>
       </footer>
     </main>
   );

@@ -86,6 +86,18 @@ PocketPass turns OpenZeppelin v0.8.0 Smart Account rules and our custom `Pausabl
 - **OpenZeppelin v0.8.0 `spending_limit` constraints**: The underlying policy meters direct SAC `transfer` calls only (not `approve` or indirect DeFi outflows) and caps rolling history at `MAX_HISTORY_ENTRIES = 815`.
 - **Start with 1-click XLM**: Both `XLM` and `USDC` are supported across Vault state reads, invites, rules, and transfers. Because SDF Friendbot funds only XLM, start testing with 1-click XLM. Live Testnet USDC transfers require funding a `G...` account with a USDC trustline (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) from `https://faucet.circle.com/` (manual Captcha), then transferring to the Vault `C...`.
 
+## Roadmap: Moving from Hackathon Testnet to Mainnet Production
+
+PocketPass is intentionally **defaulted to Stellar Testnet for the hackathon** so judges and users can test every Passkey, 2-step SAS, pause/unpause, and Protocol 30 `CAP-84` flow with zero real-fund risk, while `src/lib/stellar-config.ts` already ships Mainnet network constants (`CAS3J7...XOWMA` Native XLM SAC, `CCW67T...JMI75` Circle USDC SAC, `https://mainnet.sorobanrpc.com`). Moving from Hackathon Testnet to Stellar Mainnet Production requires these 5 milestones:
+
+1. **Mainnet Contract Deployment & Network Switch:** Deploy `PausableSpendingLimit` v2 (`contracts/pausable-spending-limit`) to Stellar Mainnet (budget 15-20 XLM for WASM upload and ledger rent), verify the Mainnet OpenZeppelin v0.8.0 verifiers, and activate `NEXT_PUBLIC_STELLAR_NETWORK=mainnet` plus `NEXT_PUBLIC_MAINNET_POLICY_CONTRACT_ID`.
+2. **Independent Security Audit & Audited Smart Account Runtime:** Commission an external security audit of `PausableSpendingLimit` v2 and upgrade from the unaudited hackathon `smart-account-kit@0.11.1` package to an audited OpenZeppelin Stellar Smart Accounts release before routing real user funds.
+3. **Full v2 Policy Controls in Owner UI:** Expose the already-deployed v2 Rust contract primitives (`set_max_per_tx` per-transaction tap caps and `set_allowed_recipients` merchant allowlists) directly inside Owner Card Studio alongside existing pause/unpause, daily limit updates, and expiry controls.
+4. **Mainnet Fee Sponsorship, KMS & Anti-Abuse Budgets:** Replace single-key environment gas sponsorship (`TESTNET_DEMO_SPONSOR_SECRET`) with KMS/HSM-backed OpenZeppelin Channels Mainnet relayers, per-vault daily gas budgets, and optional owner-funded fee reserves via Protocol 30 `CAP-84` (`W...`) muxed addresses.
+5. **Passkey Social Recovery & Merchant SEP-7 Checkout:** Wire OpenZeppelin `WeightedThreshold` / `Threshold` recovery guardians so an owner never loses vault access if a hardware Passkey device is lost, and add mobile QR scanning for instant SEP-7 `web+stellar:pay` merchant checkout.
+
+View the web roadmap at https://pocketpass-delta.vercel.app/mainnet.
+
 ## Local Development
 
 ```bash
