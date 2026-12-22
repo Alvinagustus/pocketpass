@@ -79,6 +79,8 @@ export default function SandboxPage() {
   const [approved, setApproved] = useState(false);
   const [paused, setPaused] = useState(false);
   const [spentXlm, setSpentXlm] = useState(0);
+  const [vaultBalanceXlm, setVaultBalanceXlm] = useState<number | null>(null);
+  const [lastCap84Tx, setLastCap84Tx] = useState<{ hash: string; count: number } | null>(null);
   const [dailyCapXlm] = useState(5);
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -144,6 +146,7 @@ export default function SandboxPage() {
       if (!fundRes.success) {
         throw new Error(fundRes.error ?? "Failed to fund vault with 10 XLM via Friendbot.");
       }
+      setVaultBalanceXlm(10);
 
       pushLog({
         tone: "ok",
@@ -303,6 +306,7 @@ export default function SandboxPage() {
         throw new Error(res.error ?? `Spend of ${amount} XLM rejected on-chain.`);
       }
       setSpentXlm((prev) => Number((prev + amount).toFixed(2)));
+      setVaultBalanceXlm((prev) => (prev === null ? null : Number((prev - amount).toFixed(2))));
       pushLog({
         tone: "ok",
         title,
@@ -537,6 +541,20 @@ export default function SandboxPage() {
       if (!res.success || !res.hash) {
         throw new Error(res.error ?? "Protocol 30 CAP-84 top-up failed.");
       }
+      setLastCap84Tx((prev) => ({ hash: res.hash!, count: (prev?.count ?? 0) + 1 }));
+      setVaultBalanceXlm((prev) => (prev === null ? null : Number((prev + 1).toFixed(2))));
+      if (vaultContractId) {
+        fetch(`/api/account/state?contractId=${encodeURIComponent(vaultContractId)}`, {
+          cache: "no-store",
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { balanceXlm?: number } | null) => {
+            if (typeof data?.balanceXlm === "number") {
+              setVaultBalanceXlm(Number(data.balanceXlm.toFixed(2)));
+            }
+          })
+          .catch(() => {});
+      }
       pushLog({
         tone: "ok",
         title: "Protocol 30 CAP-84 Top-Up (+1 XLM)",
@@ -596,14 +614,21 @@ export default function SandboxPage() {
               <h2 className="section-title">Vault &amp; Policy Controls</h2>
             </div>
             {vaultContractId && (
-              <a
-                href={getExplorerContractUrl(vaultContractId)}
-                target="_blank"
-                rel="noreferrer"
-                className="text-link font-mono text-xs"
-              >
-                {contractShort} <ExternalLink size={13} />
-              </a>
+              <div className="flex flex-col items-end gap-0.5 text-right">
+                <a
+                  href={getExplorerContractUrl(vaultContractId)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-link font-mono text-xs"
+                >
+                  {contractShort} <ExternalLink size={13} />
+                </a>
+                {vaultBalanceXlm !== null && (
+                  <span className="font-mono text-[11px] font-semibold text-teal-900">
+                    Vault balance: {vaultBalanceXlm} XLM
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
@@ -706,6 +731,9 @@ export default function SandboxPage() {
                   </span>
                 </div>
                 <p className="truncate font-mono text-[11px] text-teal-800">{muxedPassAddress}</p>
+                <p className="text-[11px] leading-relaxed text-teal-900/80">
+                  Adds +1 XLM to the vault balance via muxId={ruleId} without a memo (daily cap stays {dailyCapXlm} XLM/day).
+                </p>
                 <button
                   type="button"
                   disabled={busyStep !== null}
@@ -719,6 +747,19 @@ export default function SandboxPage() {
                   )}
                   Top-Up +1 XLM via W... (CAP-84)
                 </button>
+                {lastCap84Tx && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-900">
+                    <span>✓ Top-up #{lastCap84Tx.count} confirmed (+1 XLM)</span>
+                    <a
+                      href={getExplorerTxUrl(lastCap84Tx.hash)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 font-semibold text-emerald-950 underline-offset-2 hover:underline"
+                    >
+                      View TX <ExternalLink size={11} />
+                    </a>
+                  </div>
+                )}
               </div>
             )}
           </div>
