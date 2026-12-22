@@ -2,12 +2,33 @@ import { NextRequest, NextResponse } from "next/server";
 import { StrKey } from "@stellar/stellar-sdk";
 import { z } from "zod";
 import { STELLAR_CONFIG } from "@/lib/stellar-config";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+const FAUCET_WINDOW_SECONDS = 300;
+const FAUCET_MAX_PER_IP = 5;
 
 const FaucetBodySchema = z.object({
   address: z.string().trim().min(1),
 });
 
 export async function POST(request: NextRequest) {
+  const rl = await checkRateLimit({
+    bucket: "faucet",
+    ip: getClientIp(request.headers),
+    limit: FAUCET_MAX_PER_IP,
+    windowSeconds: FAUCET_WINDOW_SECONDS,
+  });
+  if (rl.limited) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "RATE_LIMITED",
+        error: "Too many Friendbot requests. Please wait a few minutes and retry.",
+      },
+      { status: 429 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

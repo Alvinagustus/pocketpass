@@ -45,7 +45,7 @@ Sharing a wallet with a family member, travel companion, or secondary device usu
 
 PocketPass turns OpenZeppelin v0.8.0 Smart Account rules and our custom `PausableSpendingLimit` contract into a consumer-friendly **XLM and USDC spending pass**:
 
-1. **Passkey-First Owner Vault**: The Owner creates a Smart Account secured by a hardware-bound **WebAuthn P-256 Passkey** (FaceID, TouchID, Windows Hello, or Android screen lock). Zero private keys are stored on the server or in `localStorage`.
+1. **Passkey-First Owner Vault**: The Owner creates a Smart Account secured by a hardware-bound **WebAuthn P-256 Passkey** (FaceID, TouchID, Windows Hello, or Android screen lock). WebAuthn Passkeys store zero private keys on the server or in `localStorage`; browsers without WebAuthn can fall back to an ephemeral local Ed25519 key.
 2. **Self-Funded Balances (Zero Sponsor Drain)**: Owners fund their own Vault via SDF Friendbot (10 XLM on Testnet) or direct transfer from any Stellar wallet (`G...` or `C...`).
 3. **2-Step Anti-Hijack Invite (`/pass/[id]`)**: Invite links hold zero spending power. The recipient opens the link on their own device, registers their own Passkey (producing a deterministic 4-digit SAS code), and submits only their public key.
 4. **On-Chain Owner Approval & Single-Use Burn**: After verifying the 4-digit SAS code, the Owner approves with their Passkey, adding the recipient's key and `PausableSpendingLimit` rule on-chain and immediately burning the invite link.
@@ -56,12 +56,12 @@ PocketPass turns OpenZeppelin v0.8.0 Smart Account rules and our custom `Pausabl
 - **Custom Rust `PausableSpendingLimit` v2 Policy**: Wraps OpenZeppelin `stellar-accounts = "0.8.0"` `spending_limit` with persistent per-`(smart_account, context_rule_id)` pause flags, per-transaction tap caps (`max_per_tx`, error `#3251`), and optional merchant allowlists (`allowed_recipients`, error `#3252`), verified with **14 adversarial Rust unit tests** (`cargo test`).
 - **Protocol 30 Native `CAP-84` (`W...`) Routing**: Every spending pass gets a deterministic `W...` muxed contract address encoding `(vaultContractId, muxId = contextRuleId)` so anyone can top up or refund a specific pass without a memo (`src/lib/muxed-pass.ts`).
 - **WebAuthn P-256 Primary Signer**: Uses `crypto.subtle` to extract exact 65-byte uncompressed secp256r1 (`0x04...`) public keys and normalizes ASN.1 DER signatures to 64-byte low-S compact format (`src/lib/webauthn-p256.ts`). Ed25519 is offered for browsers without WebAuthn and the `/sandbox` demo.
-- **Relay XDR Inspection (`/api/relay`)**: Parses incoming XDR with `@stellar/stellar-sdk` before forwarding to OpenZeppelin Channels. Allows only `InvokeHostFunction` operations targeting allowlisted PocketPass/OZ/SAC contracts or known Smart Account methods, enforces a hard fee ceiling (`5,000,000` stroops), and rejects `AccountMerge`, `SetOptions`, fee bumps, and unlisted contracts.
+- **Relay & Sponsor XDR Inspection (`/api/relay`, `/api/tx/sponsor`)**: Parses incoming host functions and authorization entries with `@stellar/stellar-sdk` before forwarding or signing. Enforces explicit `(contract, method)` allowlists, rejects `execute`/`__check_auth` on arbitrary contracts, enforces a hard fee ceiling (`5,000,000` stroops) and payload size limits, and rejects `AccountMerge`, `SetOptions`, fee bumps, and malformed auth entries.
 - **Zero-Trust Auth, SAS Lockout & Redis Scoping**:
   - `GET /api/claims` requires `?vault=<C...>` and `x-vault-token` (`HTTP 401` otherwise). Uses per-vault Redis Sets (`SMEMBERS`) with no global `KEYS *` scans.
-  - `POST /api/claims/[id]` requires matching `x-vault-token` (`HTTP 401` otherwise). Enforces single-use burn, 15-minute TTL, and **max 3 failed SAS attempts lockout** (`HTTP 423`, `SAS_LOCKED`).
+  - `POST /api/claims/[id]` requires matching `x-vault-token` (`HTTP 401` otherwise). Enforces single-use burn, 15-minute TTL, required 4-digit `sasCode` verification on `approve`, and **max 3 failed SAS attempts lockout** (`HTTP 423`, `SAS_LOCKED`).
   - Public `GET /api/claims/[id]` redacts `sasCode`, `publicKey`, and `credentialId` unless authenticated with `x-vault-token` (Owner) or `x-claim-token` (Recipient).
-- **Global Upstash Redis Rate Limiting**: Sliding-window `INCR` + `EXPIRE` rate limits across `/api/account/deploy`, `/api/claims`, `/api/tx/sponsor`, and `/api/relay`.
+- **Global Upstash Redis Rate Limiting**: Fixed-window `INCR` + `EXPIRE` rate limits across `/api/account/deploy`, `/api/account/state`, `/api/faucet`, `/api/claims`, `/api/tx/sponsor`, and `/api/relay`.
 - **Hardened HTTP Headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`.
 - **Gas-Only Server Sponsor**: Server routes only pay XLM transaction fees for already client-signed authorization entries and never hold user signing keys.
 
@@ -81,7 +81,7 @@ PocketPass turns OpenZeppelin v0.8.0 Smart Account rules and our custom `Pausabl
 
 ## Honest Security Boundaries
 
-- **Stellar Testnet only**: Payments work exclusively on Stellar Testnet (`G...` / `C...` addresses and `web+stellar:pay` SEP-7 URIs), not Visa/Mastercard rails.
+- **Dual-network config (`Testnet` default, `Mainnet` ready)**: `src/lib/stellar-config.ts` supports both Stellar `testnet` (default for free judge testing) and `mainnet` (Protocol 30 native XLM/USDC SAC addresses) via `NEXT_PUBLIC_STELLAR_NETWORK`. Deploying custom policy contracts to Mainnet requires a funded Mainnet deployer account (15-20 XLM recommended).
 - **`smart-account-kit` is unaudited**: PocketPass uses `smart-account-kit@0.11.1` and `smart-account-kit-bindings@0.6.0` for hackathon Testnet flows; treat as unaudited software before any mainnet funds.
 - **OpenZeppelin v0.8.0 `spending_limit` constraints**: The underlying policy meters direct SAC `transfer` calls only (not `approve` or indirect DeFi outflows) and caps rolling history at `MAX_HISTORY_ENTRIES = 815`.
 - **Start with 1-click XLM**: Both `XLM` and `USDC` are supported across Vault state reads, invites, rules, and transfers. Because SDF Friendbot funds only XLM, start testing with 1-click XLM. Live Testnet USDC transfers require funding a `G...` account with a USDC trustline (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) from `https://faucet.circle.com/` (manual Captcha), then transferring to the Vault `C...`.

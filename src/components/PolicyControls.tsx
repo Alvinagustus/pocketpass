@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, ChevronDown, Copy, ExternalLink, Loader2, ScrollText, ShieldCheck, Snowflake, Trash2, Unlock } from "lucide-react";
 import { STELLAR_CONFIG, getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
 
@@ -43,13 +43,15 @@ export function PolicyControls({
 }: PolicyControlsProps) {
   const [showAudit, setShowAudit] = useState(false);
   const [limitInput, setLimitInput] = useState(String(dailyCap));
+  const [prevDailyCap, setPrevDailyCap] = useState(dailyCap);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [copiedMux, setCopiedMux] = useState(false);
 
-  useEffect(() => {
+  if (prevDailyCap !== dailyCap) {
+    setPrevDailyCap(dailyCap);
     setLimitInput(String(dailyCap));
     setConfirmDelete(false);
-  }, [dailyCap]);
+  }
 
   const parsedLimit = Number(limitInput);
   const validLimit =
@@ -83,6 +85,7 @@ export function PolicyControls({
           </div>
           <button
             type="button"
+            aria-label="Copy muxed pass address"
             onClick={() => {
               navigator.clipboard?.writeText(muxedTopUpAddress).catch(() => {});
               setCopiedMux(true);
@@ -144,7 +147,6 @@ export function PolicyControls({
               disabled={deleteBusy}
               onClick={() => {
                 onDeletePass();
-                setConfirmDelete(false);
               }}
               className="action grow bg-rose-700 text-white hover:bg-rose-800"
             >

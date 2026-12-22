@@ -12,7 +12,16 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { STELLAR_CONFIG, getAssetConfig, type AssetCode } from "@/lib/stellar-config";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import testnetManifest from "../../../../../deployments/testnet.json";
+
+const STATE_WINDOW_SECONDS = 60;
+const STATE_MAX_PER_IP = 60;
+const ALLOWED_POLICY_IDS = new Set<string>([
+  STELLAR_CONFIG.contracts.pausableSpendingLimit,
+  STELLAR_CONFIG.contracts.pausableSpendingLimitV1,
+  STELLAR_CONFIG.contracts.spendingLimit,
+]);
 
 const SIM_SOURCE_PUBLIC_KEY = "GBLUQI3AOWNPAO5QTALPCN353A5WR24YEBRMHDHG2N4LHZBIDC2DEXY2";
 
@@ -54,7 +63,34 @@ function buildSimTx(contractId: string, functionName: string, args: xdr.ScVal[])
 }
 
 export async function GET(request: NextRequest) {
+  const rl = await checkRateLimit({
+    bucket: "account_state",
+    ip: getClientIp(request.headers),
+    limit: STATE_MAX_PER_IP,
+    windowSeconds: STATE_WINDOW_SECONDS,
+  });
+  if (rl.limited) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "RATE_LIMITED",
+        error: "Too many state requests. Please slow down and retry.",
+      },
+      { status: 429 }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
+  const requestedPolicyId = searchParams.get("policyContractId")?.trim();
+  if (requestedPolicyId && !ALLOWED_POLICY_IDS.has(requestedPolicyId)) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Unsupported policyContractId.",
+      },
+      { status: 400 }
+    );
+  }
   const contractId =
     searchParams.get("contractId")?.trim() ||
     testnetManifest.demoSmartAccountId ||

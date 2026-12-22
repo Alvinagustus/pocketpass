@@ -13,8 +13,7 @@ import { STELLAR_CONFIG } from "@/lib/stellar-config";
 import { MAX_RELAY_FEE_STROOPS, validateRelayPayload } from "@/lib/relay-guard";
 
 const SOURCE = Keypair.random().publicKey();
-const UNLISTED_CONTRACT = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-const FAKE_CONTRACT = Keypair.random().publicKey();
+const XLM_SAC = STELLAR_CONFIG.contracts.nativeXlmSac;
 const VAULT_CONTRACT = "CAVBF4GCGQEHN2SPOGATCJ5Y3RQYZSSCHKQMK6765P3G6BWRUXC24A5J";
 const DEST_ACCOUNT = Keypair.random().publicKey();
 
@@ -30,7 +29,7 @@ function buildTxXdr(op: xdr.Operation, fee = BASE_FEE): string {
 }
 
 describe("validateRelayPayload", () => {
-  it("allows InvokeHostFunction targeting PausableSpendingLimit", () => {
+  it("allows InvokeHostFunction targeting PausableSpendingLimit pause", () => {
     const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
       new xdr.InvokeContractArgs({
         contractAddress: Address.fromString(
@@ -50,12 +49,25 @@ describe("validateRelayPayload", () => {
   it("allows InvokeHostFunction targeting native XLM SAC transfer", () => {
     const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
       new xdr.InvokeContractArgs({
-        contractAddress: Address.fromString(UNLISTED_CONTRACT).toScAddress(),
+        contractAddress: Address.fromString(XLM_SAC).toScAddress(),
         functionName: "transfer",
         args: [],
       })
     );
     expect(validateRelayPayload({ func: func.toXDR("base64") })).toEqual({ ok: true });
+  });
+
+  it("rejects disallowed methods such as mint on native XLM SAC", () => {
+    const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(XLM_SAC).toScAddress(),
+        functionName: "mint",
+        args: [],
+      })
+    );
+    const res = validateRelayPayload({ func: func.toXDR("base64") });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toContain("not permitted");
   });
 
   it("allows Smart Account add_context_rule on any C... vault address", () => {
@@ -67,6 +79,19 @@ describe("validateRelayPayload", () => {
       })
     );
     expect(validateRelayPayload({ func: func.toXDR("base64") })).toEqual({ ok: true });
+  });
+
+  it("rejects arbitrary execute on unlisted C... contracts", () => {
+    const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(VAULT_CONTRACT).toScAddress(),
+        functionName: "execute",
+        args: [],
+      })
+    );
+    const res = validateRelayPayload({ func: func.toXDR("base64") });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toContain("Unlisted contract");
   });
 
   it("rejects AccountMerge operations", () => {
@@ -95,7 +120,22 @@ describe("validateRelayPayload", () => {
     const res = validateRelayPayload({ func: func.toXDR("base64") });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toContain("Unlisted contract");
-    void FAKE_CONTRACT;
+  });
+
+  it("rejects malformed auth entries", () => {
+    const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(XLM_SAC).toScAddress(),
+        functionName: "transfer",
+        args: [],
+      })
+    );
+    const res = validateRelayPayload({
+      func: func.toXDR("base64"),
+      auth: ["invalid-auth-xdr!!!"],
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toContain("Malformed SorobanAuthorizationEntry");
   });
 
   it("rejects transactions exceeding MAX_RELAY_FEE_STROOPS", () => {

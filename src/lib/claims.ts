@@ -101,7 +101,7 @@ export const ResolveClaimSchema = z.discriminatedUnion("action", [
     policyContractId: z.string().trim().min(16).max(64).optional(),
     validUntilLedger: z.number().int().positive().optional(),
     txHash: z.string().trim().min(16).max(128).optional(),
-    sasCode: z.string().trim().regex(/^\d{4}$/, "SAS code must be 4 digits.").optional(),
+    sasCode: z.string().trim().regex(/^\d{4}$/, "4-digit SAS code is required."),
   }),
   z.object({
     action: z.literal("reject"),
@@ -146,26 +146,16 @@ export function sanitizeClaim(
   record: ClaimRecord,
   includeSensitive: boolean
 ): AuthorizedClaimRecord | PublicClaimRecord {
-  const {
-    ownerTokenHash: _o,
-    claimSecretHash: _c,
-    ...rest
-  } = record;
-  void _o;
-  void _c;
+  const rest = { ...record };
+  delete rest.ownerTokenHash;
+  delete rest.claimSecretHash;
   if (includeSensitive) {
     return rest;
   }
-  const {
-    sasCode: _s,
-    publicKey: _p,
-    credentialId: _cid,
-    ...publicRest
-  } = rest;
-  void _s;
-  void _p;
-  void _cid;
-  return publicRest;
+  delete rest.sasCode;
+  delete rest.publicKey;
+  delete rest.credentialId;
+  return rest;
 }
 
 export function deriveSasCode(claimId: string, publicKey: string): string {
@@ -496,38 +486,36 @@ export async function resolveClaim(
         409
       );
     }
-    if (parsed.sasCode !== undefined) {
-      const providedBuf = Buffer.from(parsed.sasCode, "utf8");
-      const expectedBuf = Buffer.from(current.sasCode ?? "", "utf8");
-      const match =
-        providedBuf.length === expectedBuf.length &&
-        timingSafeEqual(providedBuf, expectedBuf);
-      if (!match) {
-        const attempts = (current.sasAttempts ?? 0) + 1;
-        if (attempts >= MAX_SAS_ATTEMPTS) {
-          await writeRecord({
-            ...current,
-            sasAttempts: attempts,
-            sasLocked: true,
-            status: "REJECTED",
-            resolvedAt: now,
-          });
-          throw new ClaimError(
-            "SAS_LOCKED",
-            "Too many failed SAS verification attempts. Invite locked and burned.",
-            423
-          );
-        }
+    const providedBuf = Buffer.from(parsed.sasCode, "utf8");
+    const expectedBuf = Buffer.from(current.sasCode ?? "", "utf8");
+    const match =
+      providedBuf.length === expectedBuf.length &&
+      timingSafeEqual(providedBuf, expectedBuf);
+    if (!match) {
+      const attempts = (current.sasAttempts ?? 0) + 1;
+      if (attempts >= MAX_SAS_ATTEMPTS) {
         await writeRecord({
           ...current,
           sasAttempts: attempts,
+          sasLocked: true,
+          status: "REJECTED",
+          resolvedAt: now,
         });
         throw new ClaimError(
-          "SAS_MISMATCH",
-          `SAS code mismatch (${attempts}/${MAX_SAS_ATTEMPTS} attempts).`,
-          400
+          "SAS_LOCKED",
+          "Too many failed SAS verification attempts. Invite locked and burned.",
+          423
         );
       }
+      await writeRecord({
+        ...current,
+        sasAttempts: attempts,
+      });
+      throw new ClaimError(
+        "SAS_MISMATCH",
+        `SAS code mismatch (${attempts}/${MAX_SAS_ATTEMPTS} attempts).`,
+        400
+      );
     }
     const updated: ClaimRecord = {
       ...current,

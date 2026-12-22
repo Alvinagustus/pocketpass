@@ -63,9 +63,14 @@ export default function RecipientClaimPage({
   }, [id]);
 
   useEffect(() => {
-    fetchClaim();
+    const initial = setTimeout(() => {
+      void fetchClaim();
+    }, 0);
     const timer = setInterval(fetchClaim, 3000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(timer);
+    };
   }, [fetchClaim]);
 
   async function submitPublicKey(input: {

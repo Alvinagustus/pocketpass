@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   description: "Share XLM or USDC spending passes on Stellar Testnet. Set daily limits, approve devices and freeze spending from your own vault.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable} antialiased`}>
       <body>{children}</body>

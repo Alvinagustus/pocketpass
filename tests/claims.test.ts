@@ -94,7 +94,12 @@ describe("2-Step Claim Handshake state machine & Owner Auth", () => {
 
     const approved = await resolveClaim(
       created.id,
-      { action: "approve", contextRuleId: 3, txHash: "a".repeat(64) },
+      {
+        action: "approve",
+        sasCode: pendingApproval.sasCode!,
+        contextRuleId: 3,
+        txHash: "a".repeat(64),
+      },
       t0 + 3000,
       OWNER_TOKEN
     );
@@ -134,7 +139,12 @@ describe("2-Step Claim Handshake state machine & Owner Auth", () => {
       OWNER_TOKEN
     );
     await expect(
-      resolveClaim(created.id, { action: "approve" }, Date.now(), OWNER_TOKEN)
+      resolveClaim(
+        created.id,
+        { action: "approve", sasCode: "0000" },
+        Date.now(),
+        OWNER_TOKEN
+      )
     ).rejects.toMatchObject({ code: "INVALID_STATE" });
   });
 
@@ -204,7 +214,7 @@ describe("2-Step Claim Handshake state machine & Owner Auth", () => {
     await expect(
       resolveClaim(
         created.id,
-        { action: "approve", sasCode: pending.sasCode },
+        { action: "approve", sasCode: pending.sasCode! },
         t0 + 6000,
         OWNER_TOKEN
       )
@@ -225,7 +235,7 @@ describe("2-Step Claim Handshake state machine & Owner Auth", () => {
     );
     const approved = await resolveClaim(
       created.id,
-      { action: "approve", sasCode: pending.sasCode, contextRuleId: 1, txHash: "d".repeat(64) },
+      { action: "approve", sasCode: pending.sasCode!, contextRuleId: 1, txHash: "d".repeat(64) },
       t0 + 2000,
       OWNER_TOKEN
     );

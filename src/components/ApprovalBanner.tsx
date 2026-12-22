@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Check, KeyRound, Loader2, ShieldAlert, X } from "lucide-react";
 import type { ClaimRecord } from "@/lib/claims";
 
@@ -36,6 +37,7 @@ export function DeviceDetails({ claim }: { claim: ClaimRecord }) {
 }
 
 export function ApprovalBanner({ claims, busyId, onApprove, onReject }: ApprovalBannerProps) {
+  const [confirmRejectId, setConfirmRejectId] = useState<string | null>(null);
   const pendingApproval = claims.filter((c) => c.status === "PENDING_APPROVAL");
   if (!pendingApproval.length) return null;
 
@@ -67,14 +69,38 @@ export function ApprovalBanner({ claims, busyId, onApprove, onReject }: Approval
               {busyId === claim.id ? <Loader2 className="animate-spin" /> : <Check />}
               {busyId === claim.id ? "Updating..." : "Approve pass"}
             </button>
-            <button
-              type="button"
-              disabled={busyId === claim.id}
-              onClick={() => onReject(claim)}
-              className="action secondary text-rose-800 max-sm:grow"
-            >
-              <X /> Reject
-            </button>
+            {confirmRejectId === claim.id ? (
+              <>
+                <button
+                  type="button"
+                  disabled={busyId === claim.id}
+                  onClick={() => {
+                    setConfirmRejectId(null);
+                    onReject(claim);
+                  }}
+                  className="action bg-rose-700 text-white hover:bg-rose-800 max-sm:grow"
+                >
+                  Confirm reject
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === claim.id}
+                  onClick={() => setConfirmRejectId(null)}
+                  className="action secondary max-sm:grow"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={busyId === claim.id}
+                onClick={() => setConfirmRejectId(claim.id)}
+                className="action secondary text-rose-800 max-sm:grow"
+              >
+                <X /> Reject
+              </button>
+            )}
           </div>
         </article>
       ))}

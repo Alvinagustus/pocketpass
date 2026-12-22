@@ -18,7 +18,6 @@ import {
   computeEntryAuthDigest,
   KNOWN_AUTH_DIGEST_SCHEMES,
   LEDGERS_PER_DAY,
-  createCallContractContext,
   createEd25519Signer,
   createSpendingLimitParams,
   decodeContractError,

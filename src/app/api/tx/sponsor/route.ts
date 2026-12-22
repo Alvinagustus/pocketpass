@@ -13,6 +13,7 @@ import { z } from "zod";
 import { STELLAR_CONFIG } from "@/lib/stellar-config";
 import { decodePolicyErrorFromEvents } from "@/lib/policies";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { validateRelayPayload } from "@/lib/relay-guard";
 
 const SponsorBodySchema = z.object({
   funcXdr: z.string().min(10).max(16384),
@@ -110,6 +111,21 @@ export async function POST(request: NextRequest) {
         error: parsed.error.issues[0]?.message ?? "Invalid sponsor payload.",
       },
       { status: 400 }
+    );
+  }
+
+  const guard = validateRelayPayload({
+    func: parsed.data.funcXdr,
+    auth: parsed.data.authXdrs,
+  });
+  if (!guard.ok) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "SPONSOR_POLICY_REJECTED",
+        error: guard.reason,
+      },
+      { status: 403 }
     );
   }
 

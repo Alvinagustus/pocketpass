@@ -1,6 +1,7 @@
 export type AssetCode = "XLM" | "USDC";
+export type StellarNetwork = "testnet" | "mainnet";
 
-export const STELLAR_CONFIG = {
+const TESTNET_CONFIG = {
   network: "testnet" as const,
   networkPassphrase: "Test SDF Network ; September 2015",
   rpcUrl: "https://soroban-testnet.stellar.org",
@@ -38,6 +39,46 @@ export const STELLAR_CONFIG = {
   },
 } as const;
 
+const MAINNET_CONFIG = {
+  network: "mainnet" as const,
+  networkPassphrase: "Public Global Stellar Network ; September 2015",
+  rpcUrl: "https://mainnet.sorobanrpc.com",
+  horizonUrl: "https://horizon.stellar.org",
+  friendbotUrl: "",
+  circleFaucetUrl: "",
+  relayerBaseUrl: "https://channels.openzeppelin.com/mainnet",
+  relayerKeygenUrl: "https://channels.openzeppelin.com/mainnet/gen",
+  explorerBaseUrl: "https://stellar.expert/explorer/public",
+  accountWasmHash:
+    "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+  contracts: {
+    spendingLimit: "CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5",
+    pausableSpendingLimit: process.env.NEXT_PUBLIC_MAINNET_POLICY_CONTRACT_ID ?? "",
+    pausableSpendingLimitV1: "",
+    weightedThreshold: "CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE",
+    threshold: "CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S",
+    webauthnVerifier: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+    ed25519Verifier: "CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4",
+    nativeXlmSac: "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+    usdcSac: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    usdcIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+    cctpTokenMessengerMinter: "",
+    cctpForwarder: "",
+  },
+  defaults: TESTNET_CONFIG.defaults,
+} as const;
+
+export const STELLAR_NETWORKS = {
+  testnet: TESTNET_CONFIG,
+  mainnet: MAINNET_CONFIG,
+} as const;
+
+export const ACTIVE_NETWORK: StellarNetwork =
+  process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet" ? "mainnet" : "testnet";
+
+export const STELLAR_CONFIG =
+  ACTIVE_NETWORK === "mainnet" ? MAINNET_CONFIG : TESTNET_CONFIG;
+
 export const SUPPORTED_ASSETS: Record<
   AssetCode,
   {
@@ -58,7 +99,7 @@ export const SUPPORTED_ASSETS: Record<
   },
   USDC: {
     code: "USDC",
-    label: "Testnet USDC",
+    label: ACTIVE_NETWORK === "mainnet" ? "USDC" : "Testnet USDC",
     sac: STELLAR_CONFIG.contracts.usdcSac,
     decimals: 7,
     issuer: STELLAR_CONFIG.contracts.usdcIssuer,

@@ -51,7 +51,7 @@ interface SandboxLog {
 }
 
 interface AttackResult {
-  status: "idle" | "running" | "blocked" | "unexpected";
+  status: "idle" | "running" | "blocked" | "error" | "unexpected";
   detail?: string;
   txHash?: string;
 }
@@ -372,18 +372,28 @@ export default function SandboxPage() {
       });
       if (!res.success) {
         const msg = res.error ?? "Rejected on-chain (0 signer weight).";
-        setAttackState("leaked", { status: "blocked", detail: msg });
-        pushLog({
-          tone: "blocked",
-          title: "Attack 1 Blocked (Leaked Link)",
-          detail: `Unapproved key rejected on-chain: ${msg}`,
-        });
+        if (res.rejectedOnChain || /rejected|auth|invalidaction|signer|3250|3251|3252/i.test(msg)) {
+          setAttackState("leaked", { status: "blocked", detail: msg });
+          pushLog({
+            tone: "blocked",
+            title: "Attack 1 Blocked (Leaked Link)",
+            detail: `Unapproved key rejected on-chain: ${msg}`,
+          });
+        } else {
+          setAttackState("leaked", {
+            status: "error",
+            detail: `Inconclusive (network/RPC error): ${msg}`,
+          });
+        }
       } else {
         setAttackState("leaked", { status: "unexpected", detail: "Unexpectedly succeeded.", txHash: res.hash });
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Rejected on-chain.";
-      setAttackState("leaked", { status: "blocked", detail: msg });
+      const msg = err instanceof Error ? err.message : "Network/RPC error.";
+      setAttackState("leaked", {
+        status: "error",
+        detail: `Inconclusive (network/RPC error): ${msg}`,
+      });
     }
   }
 
@@ -420,19 +430,26 @@ export default function SandboxPage() {
       });
       if (!res.success) {
         const msg = res.error ?? "Blocked by PassPaused (#3250).";
-        setAttackState("frozen", { status: "blocked", detail: msg });
-        pushLog({
-          tone: "blocked",
-          title: "Attack 2 Blocked (Spend While Frozen)",
-          detail: `On-chain rejection: ${msg}. Spent remains ${spentXlm} XLM.`,
-        });
+        if (res.rejectedOnChain || /rejected|auth|invalidaction|paused|3250/i.test(msg)) {
+          setAttackState("frozen", { status: "blocked", detail: msg });
+          pushLog({
+            tone: "blocked",
+            title: "Attack 2 Blocked (Spend While Frozen)",
+            detail: `On-chain rejection: ${msg}. Spent remains ${spentXlm} XLM.`,
+          });
+        } else {
+          setAttackState("frozen", {
+            status: "error",
+            detail: `Inconclusive (network/RPC error): ${msg}`,
+          });
+        }
       } else {
         setAttackState("frozen", { status: "unexpected", detail: "Unexpectedly succeeded.", txHash: res.hash });
       }
     } catch (err) {
       setAttackState("frozen", {
-        status: "blocked",
-        detail: err instanceof Error ? err.message : "Blocked on-chain.",
+        status: "error",
+        detail: `Inconclusive (network/RPC error): ${err instanceof Error ? err.message : "Network/RPC error."}`,
       });
     }
   }
@@ -470,19 +487,26 @@ export default function SandboxPage() {
       });
       if (!res.success) {
         const msg = res.error ?? "Blocked: rolling window preserved.";
-        setAttackState("reset", { status: "blocked", detail: msg });
-        pushLog({
-          tone: "blocked",
-          title: "Attack 3 Blocked (Pause-Reset Exploit)",
-          detail: `4 XLM overspend rejected because ${spentXlm} XLM spent was preserved: ${msg}`,
-        });
+        if (res.rejectedOnChain || /rejected|auth|invalidaction|limit|3221/i.test(msg)) {
+          setAttackState("reset", { status: "blocked", detail: msg });
+          pushLog({
+            tone: "blocked",
+            title: "Attack 3 Blocked (Pause-Reset Exploit)",
+            detail: `4 XLM overspend rejected because ${spentXlm} XLM spent was preserved: ${msg}`,
+          });
+        } else {
+          setAttackState("reset", {
+            status: "error",
+            detail: `Inconclusive (network/RPC error): ${msg}`,
+          });
+        }
       } else {
         setAttackState("reset", { status: "unexpected", detail: "Unexpectedly succeeded.", txHash: res.hash });
       }
     } catch (err) {
       setAttackState("reset", {
-        status: "blocked",
-        detail: err instanceof Error ? err.message : "Blocked on-chain.",
+        status: "error",
+        detail: `Inconclusive (network/RPC error): ${err instanceof Error ? err.message : "Network/RPC error."}`,
       });
     }
   }
@@ -513,8 +537,8 @@ export default function SandboxPage() {
       }
     } catch (err) {
       setAttackState("peek", {
-        status: "blocked",
-        detail: err instanceof Error ? err.message : "Blocked.",
+        status: "error",
+        detail: `Inconclusive (network error): ${err instanceof Error ? err.message : "Request failed."}`,
       });
     }
   }
@@ -589,10 +613,10 @@ export default function SandboxPage() {
           60-Second Solo Judge Demo (No Touch ID Needed)
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-slate-600">
-          Every button below submits real Stellar Testnet transactions using ephemeral in-memory
-          Ed25519 signers so you can verify the full Owner/Spender flow, non-resetting
-          <span className="font-mono text-slate-800"> PausableSpendingLimit</span>, and live
-          attack rejections on a single screen in Incognito or Linux VMs.
+          Actions below submit real Stellar Testnet transactions and live server auth checks using
+          ephemeral in-memory Ed25519 signers so you can verify the full Owner/Spender flow,
+          non-resetting <span className="font-mono text-slate-800">PausableSpendingLimit v2</span>,
+          and live attack rejections on a single screen in Incognito or Linux VMs.
         </p>
       </section>
 
@@ -892,10 +916,14 @@ export default function SandboxPage() {
                   </button>
                   {state.status !== "idle" && state.detail && (
                     <p
-                      className={`rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed font-medium ${
+                      role="status"
+                      aria-live="polite"
+                      className={`rounded-lg px-2.5 py-1.5 text-xs leading-relaxed font-medium ${
                         state.status === "blocked"
                           ? "bg-emerald-50 text-emerald-900"
-                          : "bg-amber-50 text-amber-900"
+                          : state.status === "error"
+                            ? "bg-rose-50 text-rose-900"
+                            : "bg-amber-50 text-amber-900"
                       }`}
                     >
                       {state.status === "blocked" ? "BLOCKED: " : ""}
@@ -910,7 +938,7 @@ export default function SandboxPage() {
       </details>
 
       {/* LIVE TX PROOF LOG */}
-      <section className="panel space-y-3">
+      <section className="panel space-y-3" aria-live="polite">
         <h2 className="section-title">Live Testnet Proof Log</h2>
         {logs.length === 0 ? (
           <p className="text-sm text-slate-500">Click Step 1 above to deploy your sandbox vault on Stellar Testnet.</p>

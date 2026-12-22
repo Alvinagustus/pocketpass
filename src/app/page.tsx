@@ -134,6 +134,10 @@ interface LiveChainState {
 const OWNER_STORAGE_KEY = "pocketpass:owner-vault";
 const DEFAULT_RECIPIENT = "";
 
+function createOwnerPasskeyName(): string {
+  return `owner-${Date.now().toString(36)}`;
+}
+
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -269,6 +273,8 @@ function CardStudioInner() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [newPassOpen, setNewPassOpen] = useState(false);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [newPassAsset, setNewPassAsset] = useState<AssetCode>("XLM");
   const [newPassLabel, setNewPassLabel] = useState("");
   const [newPassShortLabel, setNewPassShortLabel] = useState("");
@@ -291,29 +297,32 @@ function CardStudioInner() {
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(OWNER_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as OwnerVault;
-        if (!parsed.vaultToken) {
-          parsed.vaultToken = generateVaultToken();
-          localStorage.setItem(OWNER_STORAGE_KEY, JSON.stringify(parsed));
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem(OWNER_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as OwnerVault;
+          if (!parsed.vaultToken) {
+            parsed.vaultToken = generateVaultToken();
+            localStorage.setItem(OWNER_STORAGE_KEY, JSON.stringify(parsed));
+          }
+          setOwnerVault(parsed);
         }
-        setOwnerVault(parsed);
+      } catch {
+        // Ignore invalid local storage
       }
-    } catch {
-      // Ignore invalid local storage
-    }
-    const qTab = searchParams.get("tab");
-    const qPass = searchParams.get("pass");
-    if (qTab === "spender") {
-      setTab("spender");
-      setShowHome(false);
-    }
-    if (qPass) {
-      setSelectedPassId(qPass);
-      setShowHome(false);
-    }
+      const qTab = searchParams.get("tab");
+      const qPass = searchParams.get("pass");
+      if (qTab === "spender") {
+        setTab("spender");
+        setShowHome(false);
+      }
+      if (qPass) {
+        setSelectedPassId(qPass);
+        setShowHome(false);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [searchParams]);
 
   const loadClaims = useCallback(async () => {
@@ -366,9 +375,14 @@ function CardStudioInner() {
   }, [ownerVault]);
 
   useEffect(() => {
-    loadClaims();
+    const initial = setTimeout(() => {
+      void loadClaims();
+    }, 0);
     const timer = setInterval(loadClaims, 4000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(timer);
+    };
   }, [loadClaims]);
 
   const approvedPasses = claims.filter((c) => c.status === "APPROVED");
@@ -390,24 +404,27 @@ function CardStudioInner() {
     selectedPass?.policyContractId ?? STELLAR_CONFIG.contracts.spendingLimit;
 
   useEffect(() => {
-    if (!activeContractId) {
-      setEntries([]);
-      return;
-    }
-    try {
-      const raw = localStorage.getItem(`pocketpass:activity:${activeContractId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as ActivityEntry[];
-        if (Array.isArray(parsed)) setEntries(parsed);
-      } else {
+    const timer = setTimeout(() => {
+      if (!activeContractId) {
+        setEntries([]);
+        return;
+      }
+      try {
+        const raw = localStorage.getItem(`pocketpass:activity:${activeContractId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as ActivityEntry[];
+          if (Array.isArray(parsed)) setEntries(parsed);
+        } else {
+          setEntries([]);
+        }
+      } catch {
         setEntries([]);
       }
-    } catch {
-      setEntries([]);
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [activeContractId]);
 
-  const loadLiveChainState = useCallback(async () => {
+  async function loadLiveChainState() {
     if (!activeContractId) return;
     setLoadingChain(true);
     setChainError(null);
@@ -433,11 +450,57 @@ function CardStudioInner() {
     } finally {
       setLoadingChain(false);
     }
+  }
+
+  useEffect(() => {
+    if (!activeContractId) return;
+    let active = true;
+    const qs = new URLSearchParams({
+      contractId: activeContractId,
+      ruleId: String(activeRuleId),
+      asset: activeAsset,
+      policyContractId: activePolicyContractId,
+    });
+    const timer = setTimeout(() => {
+      if (!active) return;
+      setLoadingChain(true);
+      setChainError(null);
+      fetch(`/api/account/state?${qs.toString()}`, { cache: "no-store" })
+        .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+        .then(({ ok, data }) => {
+          if (!active) return;
+          const typed = data as LiveChainState & { success?: boolean; error?: string };
+          if (!ok || !typed.success) {
+            setChainError(typed.error ?? "Failed to read on-chain state.");
+            return;
+          }
+          setLiveChain(typed);
+        })
+        .catch(() => {
+          if (active) setChainError("Could not reach Stellar Testnet RPC.");
+        })
+        .finally(() => {
+          if (active) setLoadingChain(false);
+        });
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [activeContractId, activeRuleId, activeAsset, activePolicyContractId]);
 
   useEffect(() => {
-    loadLiveChainState();
-  }, [loadLiveChainState]);
+    if (!newPassOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNewPassOpen(false);
+        setLatestInvite(null);
+        setModalError(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [newPassOpen]);
 
   function triggerFeedback(state: "approved" | "rejected") {
     setFeedback(state);
@@ -489,7 +552,7 @@ function CardStudioInner() {
 
       if (supportsWebAuthn) {
         const reg = await registerPocketPasskey({
-          userName: `owner-${Date.now().toString(36)}`,
+          userName: createOwnerPasskeyName(),
           displayName: "PocketPass Owner Vault",
         });
         signerType = "webauthn";
@@ -588,6 +651,11 @@ function CardStudioInner() {
       });
       setNotice({ tone: "info", text: "Added 10 XLM from SDF Friendbot to your Vault." });
       await loadLiveChainState();
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Friendbot funding failed. Please retry.",
+      });
     } finally {
       setFundingVault(false);
     }
@@ -595,15 +663,17 @@ function CardStudioInner() {
 
   async function handleCreateInvite() {
     setNotice(null);
+    setModalError(null);
     if (!ownerVault) {
-      setNotice({ tone: "error", text: "Create your Owner Vault first before issuing passes." });
+      setModalError("Create your Owner Vault first before issuing passes.");
       return;
     }
     const trimmedLabel = newPassLabel.trim().slice(0, STELLAR_CONFIG.defaults.maxRuleNameLength);
     if (!trimmedLabel) {
-      setNotice({ tone: "error", text: "Pass label is required (max 20 characters)." });
+      setModalError("Pass name is required (max 20 characters).");
       return;
     }
+    setCreatingInvite(true);
     try {
       const res = await fetch("/api/claims", {
         method: "POST",
@@ -626,13 +696,15 @@ function CardStudioInner() {
       });
       const data = (await res.json()) as { id?: string; url?: string; error?: string };
       if (!res.ok || !data.id) {
-        setNotice({ tone: "error", text: data.error ?? "Failed to create invite." });
+        setModalError(data.error ?? "Failed to create invite.");
         return;
       }
       setLatestInvite({ id: data.id, url: data.url ?? `/pass/${data.id}` });
       await loadClaims();
     } catch {
-      setNotice({ tone: "error", text: "Network error creating pass invite." });
+      setModalError("Network error creating pass invite. Please retry.");
+    } finally {
+      setCreatingInvite(false);
     }
   }
 
@@ -1296,17 +1368,20 @@ function CardStudioInner() {
           {isOwner && ownerVault && newPassOpen && (
             <div
               className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="create-pass-title"
               onClick={(e) => {
                 if (e.target === e.currentTarget) {
                   setNewPassOpen(false);
                   setLatestInvite(null);
+                  setModalError(null);
                 }
               }}
             >
-              <div className="w-full max-w-md rounded-3xl border border-line bg-white p-6 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.32)]">
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="create-pass-title"
+                className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-line bg-white p-6 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.32)]"
+              >
                 <div className="flex items-center justify-between gap-3">
                   <h2 id="create-pass-title" className="text-lg font-bold tracking-tight text-slate-900">
                     Create spending pass
@@ -1317,12 +1392,23 @@ function CardStudioInner() {
                     onClick={() => {
                       setNewPassOpen(false);
                       setLatestInvite(null);
+                      setModalError(null);
                     }}
-                    className="grid size-9 cursor-pointer place-items-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                    className="grid size-11 cursor-pointer place-items-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                   >
                     <X size={18} />
                   </button>
                 </div>
+
+                {modalError && (
+                  <div
+                    role="alert"
+                    className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-900"
+                  >
+                    <CircleAlert size={16} className="mt-0.5 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
 
                 {!latestInvite ? (
                   <div className="mt-5 space-y-4">
@@ -1449,20 +1535,24 @@ function CardStudioInner() {
                     <div className="flex items-center justify-end gap-2.5 pt-2">
                       <button
                         type="button"
+                        disabled={creatingInvite}
                         onClick={() => {
                           setNewPassOpen(false);
                           setLatestInvite(null);
+                          setModalError(null);
                         }}
-                        className="action secondary"
+                        className="action secondary min-h-11"
                       >
                         Cancel
                       </button>
                       <button
                         type="button"
+                        disabled={creatingInvite}
                         onClick={handleCreateInvite}
-                        className="cursor-pointer rounded-xl bg-[#111318] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+                        className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#111318] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
                       >
-                        Create pass
+                        {creatingInvite && <Loader2 size={15} className="animate-spin" />}
+                        {creatingInvite ? "Creating..." : "Create pass"}
                       </button>
                     </div>
                   </div>
