@@ -3,8 +3,6 @@ import { rpc } from "@stellar/stellar-sdk";
 import { STELLAR_CONFIG } from "@/lib/stellar-config";
 import { getClaimsPersistenceMode } from "@/lib/claims";
 
-export const dynamic = "force-dynamic";
-
 export async function GET() {
   const rpcResult: { ok: boolean; latestLedger: number | null; error?: string } = {
     ok: false,
