@@ -193,8 +193,24 @@ export function materializeStatus(record: ClaimRecord, now = Date.now()): ClaimR
 
 const memoryStore = new Map<string, ClaimRecord>();
 const memoryVaultIndex = new Map<string, Set<string>>();
+const memorySasAttempts = new Map<string, number>();
 const REDIS_PREFIX = "pocketpass:claim:";
 const REDIS_VAULT_PREFIX = "pocketpass:vault:";
+const REDIS_SAS_ATTEMPTS_PREFIX = "pocketpass:sas_attempts:";
+
+async function incrementSasAttempts(claimId: string, ttlSeconds: number): Promise<number> {
+  if (hasUpstash()) {
+    const key = `${REDIS_SAS_ATTEMPTS_PREFIX}${claimId}`;
+    const count = Number(await upstashCommand(["INCR", key]));
+    if (count === 1) {
+      await upstashCommand(["EXPIRE", key, String(Math.max(60, ttlSeconds))]);
+    }
+    return count;
+  }
+  const next = (memorySasAttempts.get(claimId) ?? 0) + 1;
+  memorySasAttempts.set(claimId, next);
+  return next;
+}
 
 function getRedisConfig(): { url: string; token: string } | null {
   const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
@@ -492,7 +508,10 @@ export async function resolveClaim(
       providedBuf.length === expectedBuf.length &&
       timingSafeEqual(providedBuf, expectedBuf);
     if (!match) {
-      const attempts = (current.sasAttempts ?? 0) + 1;
+      const attempts = await incrementSasAttempts(
+        current.id,
+        Math.ceil((current.expiresAt - now) / 1000)
+      );
       if (attempts >= MAX_SAS_ATTEMPTS) {
         await writeRecord({
           ...current,

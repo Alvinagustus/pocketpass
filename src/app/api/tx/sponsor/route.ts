@@ -22,6 +22,25 @@ const SponsorBodySchema = z.object({
 
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 const RATE_LIMIT_MAX = 25;
+const DAILY_RATE_LIMIT_WINDOW_SECONDS = 86400;
+const DAILY_RATE_LIMIT_MAX = 2000;
+const MAX_SEQ_RETRIES = 3;
+
+function isBadSeqError(raw: unknown): boolean {
+  let text = "";
+  if (typeof raw === "string") {
+    text = raw;
+  } else if (raw instanceof Error) {
+    text = raw.message;
+  } else {
+    try {
+      text = JSON.stringify(raw ?? "");
+    } catch {
+      text = String(raw ?? "");
+    }
+  }
+  return /tx_?bad_?seq|bad_?seq/i.test(text);
+}
 
 async function waitForTx(server: rpc.Server, hash: string) {
   for (let i = 0; i < 30; i++) {
@@ -93,6 +112,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const dailyRl = await checkRateLimit({
+    bucket: "sponsor_daily",
+    ip: "global",
+    limit: DAILY_RATE_LIMIT_MAX,
+    windowSeconds: DAILY_RATE_LIMIT_WINDOW_SECONDS,
+  });
+  if (dailyRl.limited) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "DAILY_SPONSOR_LIMIT_REACHED",
+        error: "Daily sponsored transaction budget reached. Please try again tomorrow.",
+      },
+      { status: 429 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -132,51 +168,62 @@ export async function POST(request: NextRequest) {
   try {
     const sponsorKp = Keypair.fromSecret(sponsorSecret);
     const server = new rpc.Server(STELLAR_CONFIG.rpcUrl);
-    const sponsorAcct = await server.getAccount(sponsorKp.publicKey());
-
     const func = xdr.HostFunction.fromXDR(parsed.data.funcXdr, "base64");
     const auth = parsed.data.authXdrs.map((entryXdr) =>
       xdr.SorobanAuthorizationEntry.fromXDR(entryXdr, "base64")
     );
 
-    const tx = new TransactionBuilder(
-      new Account(sponsorKp.publicKey(), sponsorAcct.sequenceNumber()),
-      {
-        fee: BASE_FEE,
-        networkPassphrase: STELLAR_CONFIG.networkPassphrase,
-      }
-    )
-      .addOperation(
-        Operation.invokeHostFunction({
-          func,
-          auth,
-        })
-      )
-      .setTimeout(90)
-      .build();
-
-    const sim = await server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) {
-      const decoded = extractDecodedError(sim);
-      return NextResponse.json(
+    let sentHash: string | null = null;
+    for (let attempt = 0; attempt < MAX_SEQ_RETRIES; attempt++) {
+      const sponsorAcct = await server.getAccount(sponsorKp.publicKey());
+      const tx = new TransactionBuilder(
+        new Account(sponsorKp.publicKey(), sponsorAcct.sequenceNumber()),
         {
-          success: false,
-          rejectedOnChain: true,
-          rawError: sim.error,
-          decodedError: decoded,
-          error: decoded
-            ? `Rejected on-chain: ${decoded.name ?? decoded.message ?? sim.error}`
-            : `Rejected on-chain: ${sim.error}`,
-        },
-        { status: 422 }
-      );
-    }
+          fee: BASE_FEE,
+          networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+        }
+      )
+        .addOperation(
+          Operation.invokeHostFunction({
+            func,
+            auth,
+          })
+        )
+        .setTimeout(90)
+        .build();
 
-    const prepared = rpc.assembleTransaction(tx, sim).build();
-    prepared.sign(sponsorKp);
+      const sim = await server.simulateTransaction(tx);
+      if (rpc.Api.isSimulationError(sim)) {
+        const decoded = extractDecodedError(sim);
+        return NextResponse.json(
+          {
+            success: false,
+            rejectedOnChain: true,
+            rawError: sim.error,
+            decodedError: decoded,
+            error: decoded
+              ? `Rejected on-chain: ${decoded.name ?? decoded.message ?? sim.error}`
+              : `Rejected on-chain: ${sim.error}`,
+          },
+          { status: 422 }
+        );
+      }
 
-    const sent = await server.sendTransaction(prepared);
-    if (sent.status !== "PENDING") {
+      const prepared = rpc.assembleTransaction(tx, sim).build();
+      prepared.sign(sponsorKp);
+
+      const sent = await server.sendTransaction(prepared);
+      if (sent.status === "PENDING") {
+        sentHash = sent.hash;
+        break;
+      }
+
+      if (isBadSeqError(sent.errorResult) && attempt < MAX_SEQ_RETRIES - 1) {
+        const delayMs = 350 + attempt * 250 + Math.floor(Math.random() * 150);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+
       return NextResponse.json(
         {
           success: false,
@@ -187,7 +234,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const confirmed = await waitForTx(server, sent.hash);
+    if (!sentHash) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to submit transaction after sequence retries.",
+        },
+        { status: 502 }
+      );
+    }
+
+    const confirmed = await waitForTx(server, sentHash);
     const returnValueXdr =
       confirmed.status === "SUCCESS" && confirmed.returnValue
         ? confirmed.returnValue.toXDR("base64")
@@ -195,7 +252,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      hash: sent.hash,
+      hash: sentHash,
       ledger: confirmed.status === "SUCCESS" ? confirmed.ledger : null,
       returnValueXdr,
       sponsorPublicKey: sponsorKp.publicKey(),

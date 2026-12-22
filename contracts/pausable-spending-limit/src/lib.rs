@@ -1041,4 +1041,103 @@ mod test {
         assert_eq!(client.get_max_per_tx(&1, &smart_account), 0);
         assert_eq!(client.get_allowed_recipients(&1, &smart_account).len(), 0);
     }
+
+    #[test]
+    fn i128_max_per_tx_cap_handles_boundary_without_overflow() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+        let signers = make_signers(&e, &recipient);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 17_280,
+            },
+            &rule,
+            &smart_account,
+        );
+        client.set_max_per_tx(&1, &i128::MAX, &smart_account);
+        assert_eq!(client.get_max_per_tx(&1, &smart_account), i128::MAX);
+
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 10_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        assert_eq!(
+            client.get_spending_limit_data(&1, &smart_account).cached_total_spent,
+            10_000_000
+        );
+    }
+
+    #[test]
+    fn rolling_period_reset_preserves_pause_and_max_per_tx() {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(1000);
+
+        let contract_id = e.register(PausableSpendingLimitContract, ());
+        let client = PausableSpendingLimitContractClient::new(&e, &contract_id);
+        let smart_account = Address::generate(&e);
+        let token = Address::generate(&e);
+        let recipient = Address::generate(&e);
+        let rule = make_context_rule(&e, 1, &token);
+        let signers = make_signers(&e, &recipient);
+
+        client.install(
+            &SpendingLimitAccountParams {
+                spending_limit: 50_000_000,
+                period_ledgers: 100,
+            },
+            &rule,
+            &smart_account,
+        );
+        client.set_max_per_tx(&1, &20_000_000, &smart_account);
+
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 15_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        client.pause(&1, &smart_account);
+
+        e.ledger().with_mut(|l| {
+            l.sequence_number += 200;
+        });
+
+        assert!(client.is_paused(&1, &smart_account));
+        assert_eq!(client.get_max_per_tx(&1, &smart_account), 20_000_000);
+
+        client.unpause(&1, &smart_account);
+        assert_contract_error(
+            client.try_enforce(
+                &make_transfer_context(&e, &token, &smart_account, &recipient, 25_000_000),
+                &signers,
+                &rule,
+                &smart_account,
+            ),
+            PausableSpendingLimitError::PerTxLimitExceeded,
+        );
+
+        client.enforce(
+            &make_transfer_context(&e, &token, &smart_account, &recipient, 20_000_000),
+            &signers,
+            &rule,
+            &smart_account,
+        );
+        assert_eq!(
+            client.get_spending_limit_data(&1, &smart_account).cached_total_spent,
+            20_000_000
+        );
+    }
 }

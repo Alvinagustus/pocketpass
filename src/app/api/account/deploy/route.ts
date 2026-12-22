@@ -23,6 +23,25 @@ const DeployBodySchema = z.object({
 
 const DEPLOY_WINDOW_SECONDS = 3600;
 const DEPLOY_MAX_PER_IP = 10;
+const DAILY_DEPLOY_WINDOW_SECONDS = 86400;
+const DAILY_DEPLOY_MAX = 500;
+const MAX_SEQ_RETRIES = 3;
+
+function isBadSeqError(raw: unknown): boolean {
+  let text = "";
+  if (typeof raw === "string") {
+    text = raw;
+  } else if (raw instanceof Error) {
+    text = raw.message;
+  } else {
+    try {
+      text = JSON.stringify(raw ?? "");
+    } catch {
+      text = String(raw ?? "");
+    }
+  }
+  return /tx_?bad_?seq|bad_?seq/i.test(text);
+}
 
 function hexToBuffer(hex: string): Buffer {
   return Buffer.from(hex.replace(/^0x/i, ""), "hex");
@@ -64,6 +83,23 @@ export async function POST(request: NextRequest) {
         success: false,
         errorCode: "RATE_LIMITED",
         error: "Too many vaults created from this IP. Please try again later.",
+      },
+      { status: 429 }
+    );
+  }
+
+  const dailyRl = await checkRateLimit({
+    bucket: "deploy_daily",
+    ip: "global",
+    limit: DAILY_DEPLOY_MAX,
+    windowSeconds: DAILY_DEPLOY_WINDOW_SECONDS,
+  });
+  if (dailyRl.limited) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "DAILY_DEPLOY_LIMIT_REACHED",
+        error: "Daily vault deployment budget reached. Please try again tomorrow.",
       },
       { status: 429 }
     );
@@ -119,35 +155,59 @@ export async function POST(request: NextRequest) {
             ] as const,
           };
 
-    const deployTx = await SmartAccountClient.deploy(
-      {
-        signers: [ownerSigner as never],
-        policies: new Map(),
-      },
-      {
-        networkPassphrase: STELLAR_CONFIG.networkPassphrase,
-        rpcUrl: STELLAR_CONFIG.rpcUrl,
-        wasmHash: STELLAR_CONFIG.accountWasmHash,
-        salt,
-        publicKey: sponsorKp.publicKey(),
-        signTransaction: async (xdrStr: string) => {
-          const t = TransactionBuilder.fromXDR(xdrStr, STELLAR_CONFIG.networkPassphrase);
-          t.sign(sponsorKp);
-          return { signedTxXdr: t.toXDR(), signerAddress: sponsorKp.publicKey() };
-        },
+    let contractId: string | undefined;
+    let deployHash: string | undefined;
+    for (let attempt = 0; attempt < MAX_SEQ_RETRIES; attempt++) {
+      try {
+        const deployTx = await SmartAccountClient.deploy(
+          {
+            signers: [ownerSigner as never],
+            policies: new Map(),
+          },
+          {
+            networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+            rpcUrl: STELLAR_CONFIG.rpcUrl,
+            wasmHash: STELLAR_CONFIG.accountWasmHash,
+            salt,
+            publicKey: sponsorKp.publicKey(),
+            signTransaction: async (xdrStr: string) => {
+              const t = TransactionBuilder.fromXDR(xdrStr, STELLAR_CONFIG.networkPassphrase);
+              t.sign(sponsorKp);
+              return { signedTxXdr: t.toXDR(), signerAddress: sponsorKp.publicKey() };
+            },
+          }
+        );
+
+        const deployRes = await deployTx.signAndSend({
+          signTransaction: async (xdrStr: string) => {
+            const t = TransactionBuilder.fromXDR(xdrStr, STELLAR_CONFIG.networkPassphrase);
+            t.sign(sponsorKp);
+            return { signedTxXdr: t.toXDR(), signerAddress: sponsorKp.publicKey() };
+          },
+        });
+
+        if (
+          isBadSeqError(deployRes.sendTransactionResponse?.errorResult) &&
+          attempt < MAX_SEQ_RETRIES - 1
+        ) {
+          const delayMs = 350 + attempt * 250 + Math.floor(Math.random() * 150);
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+
+        contractId = deployRes.result?.options?.contractId ?? deployTx.options.contractId;
+        deployHash = deployRes.sendTransactionResponse?.hash;
+        break;
+      } catch (err) {
+        if (isBadSeqError(err) && attempt < MAX_SEQ_RETRIES - 1) {
+          const delayMs = 350 + attempt * 250 + Math.floor(Math.random() * 150);
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        throw err;
       }
-    );
+    }
 
-    const deployRes = await deployTx.signAndSend({
-      signTransaction: async (xdrStr: string) => {
-        const t = TransactionBuilder.fromXDR(xdrStr, STELLAR_CONFIG.networkPassphrase);
-        t.sign(sponsorKp);
-        return { signedTxXdr: t.toXDR(), signerAddress: sponsorKp.publicKey() };
-      },
-    });
-
-    const contractId = deployRes.result?.options?.contractId ?? deployTx.options.contractId;
-    const deployHash = deployRes.sendTransactionResponse?.hash;
     if (!contractId || !deployHash) {
       throw new Error("Failed to obtain deployed Smart Account contractId.");
     }

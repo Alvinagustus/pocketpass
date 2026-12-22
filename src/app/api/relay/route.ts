@@ -16,6 +16,8 @@ const RelayBodySchema = z
 
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 const RATE_LIMIT_MAX = 20;
+const DAILY_RATE_LIMIT_WINDOW_SECONDS = 86400;
+const DAILY_RATE_LIMIT_MAX = 2000;
 
 export async function POST(request: NextRequest) {
   const apiKey = process.env.PRIVATE_RELAYER_API_KEY;
@@ -43,6 +45,23 @@ export async function POST(request: NextRequest) {
         success: false,
         errorCode: "RATE_LIMITED",
         error: "Too many relay requests. Please wait a minute and retry.",
+      },
+      { status: 429 }
+    );
+  }
+
+  const dailyRl = await checkRateLimit({
+    bucket: "relay_daily",
+    ip: "global",
+    limit: DAILY_RATE_LIMIT_MAX,
+    windowSeconds: DAILY_RATE_LIMIT_WINDOW_SECONDS,
+  });
+  if (dailyRl.limited) {
+    return NextResponse.json(
+      {
+        success: false,
+        errorCode: "DAILY_RELAY_LIMIT_REACHED",
+        error: "Daily relay transaction budget reached. Please try again tomorrow.",
       },
       { status: 429 }
     );
