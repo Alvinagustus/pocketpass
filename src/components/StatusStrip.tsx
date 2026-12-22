@@ -6,7 +6,7 @@ import { STELLAR_CONFIG, getExplorerContractUrl } from "@/lib/stellar-config";
 
 interface HealthResponse {
   ok: boolean;
-  rpc: { ok: boolean; latestLedger: number | null };
+  rpc: { ok: boolean; latestLedger: number | null; protocolVersion: number | null };
   contract: { ok: boolean; contractId: string };
   relayer: { ok: boolean; ozChannelsConfigured: boolean };
   redis: { ok: boolean; mode: "redis" | "memory" };
@@ -59,6 +59,9 @@ export function StatusStrip() {
           <span className="font-mono text-slate-500">L#{health.rpc.latestLedger}</span>
         ) : null}
       </span>
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-900">
+        Protocol {health?.rpc.protocolVersion ?? 30} (CAP-84)
+      </span>
       <a
         href={getExplorerContractUrl(STELLAR_CONFIG.contracts.pausableSpendingLimit)}
         target="_blank"
@@ -66,7 +69,7 @@ export function StatusStrip() {
         className="inline-flex items-center gap-1.5 font-medium transition-colors hover:text-brand"
       >
         <StatusDot ok={health?.contract.ok} loading={loading} />
-        PausableSpendingLimit
+        PausableSpendingLimit v2
         <span className="font-mono text-slate-500">{contractShort}</span>
         <ExternalLink size={12} className="text-slate-400" />
       </a>

@@ -10,6 +10,7 @@ export const MAX_RELAY_FEE_STROOPS = 5_000_000;
 
 export const ALLOWED_STATIC_CONTRACTS = new Set<string>([
   STELLAR_CONFIG.contracts.pausableSpendingLimit,
+  STELLAR_CONFIG.contracts.pausableSpendingLimitV1,
   STELLAR_CONFIG.contracts.spendingLimit,
   STELLAR_CONFIG.contracts.weightedThreshold,
   STELLAR_CONFIG.contracts.threshold,

@@ -26,6 +26,17 @@ const SPENDING_LIMIT_MESSAGES: Record<number, string> = {
   3225: "SpendingLimit policy is already installed on this Smart Account.",
   3226: "Transfer amount cannot be negative.",
   3227: "SpendingLimit policy only applies to CallContract context rules.",
+  3250: "Spending is currently paused by the vault owner (PassPaused #3250).",
+  3251: "Payment rejected on-chain: exceeds the per-transaction cap (PerTxLimitExceeded #3251).",
+  3252: "Payment rejected on-chain: destination is not in the merchant allowlist (RecipientNotAllowed #3252).",
+  3253: "Per-transaction limit must be zero (unlimited) or positive (InvalidPerTxLimit #3253).",
+};
+
+const CUSTOM_POLICY_NAMES: Record<number, string> = {
+  3250: "PassPaused",
+  3251: "PerTxLimitExceeded",
+  3252: "RecipientNotAllowed",
+  3253: "InvalidPerTxLimit",
 };
 
 /**
@@ -35,20 +46,34 @@ const SPENDING_LIMIT_MESSAGES: Record<number, string> = {
 export function decodePolicyError(input: string | number): DecodedPolicyError | null {
   const diagnostic =
     typeof input === "number" ? `Error(Contract, #${input})` : input;
+  const customMatch = /Error\(Contract,\s*#(\d+)\)/.exec(diagnostic);
+  if (customMatch) {
+    const customCode = Number(customMatch[1]);
+    if (customCode in CUSTOM_POLICY_NAMES) {
+      return {
+        contractCode: customCode,
+        contractErrorName: CUSTOM_POLICY_NAMES[customCode],
+        family: "PausableSpendingLimit",
+        message: SPENDING_LIMIT_MESSAGES[customCode],
+        isSpendingLimitError: true,
+      };
+    }
+  }
   const decoded = decodeContractError(diagnostic);
   if (!decoded || typeof decoded.contractCode !== "number") {
     return null;
   }
 
   const code = decoded.contractCode;
-  const isSpendingLimitError = code >= 3220 && code <= 3227;
+  const isSpendingLimitError =
+    (code >= 3220 && code <= 3227) || (code >= 3250 && code <= 3253);
   const friendlyMessage =
     SPENDING_LIMIT_MESSAGES[code] ??
     `Contract rejected transaction with error #${code} (${decoded.contractErrorName ?? "Unknown"}).`;
 
   return {
     contractCode: code,
-    contractErrorName: decoded.contractErrorName ?? "UnknownError",
+    contractErrorName: CUSTOM_POLICY_NAMES[code] ?? decoded.contractErrorName ?? "UnknownError",
     family: decoded.family ?? "Contract",
     message: friendlyMessage,
     isSpendingLimitError,
@@ -57,7 +82,11 @@ export function decodePolicyError(input: string | number): DecodedPolicyError | 
 
 export function isValidStellarDestination(address: string): boolean {
   const trimmed = address.trim();
-  return StrKey.isValidEd25519PublicKey(trimmed) || StrKey.isValidContract(trimmed);
+  return (
+    StrKey.isValidEd25519PublicKey(trimmed) ||
+    StrKey.isValidContract(trimmed) ||
+    StrKey.isValidMuxedContract(trimmed)
+  );
 }
 
 export function usdcToStroops(amountUsdc: number | string): bigint {

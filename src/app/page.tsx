@@ -33,6 +33,7 @@ import { PolicyControls } from "@/components/PolicyControls";
 import { ActivityLog, displayError, type ActivityEntry } from "@/components/ActivityLog";
 import { StatusStrip } from "@/components/StatusStrip";
 import { isValidStellarDestination } from "@/lib/policies";
+import { derivePassMuxId, encodePassMuxedAddress } from "@/lib/muxed-pass";
 import { parseSep7PayUri } from "@/lib/sep7";
 import {
   executeOwnerAddRule,
@@ -1604,6 +1605,14 @@ function CardStudioInner() {
                     auditSnapshot={auditSnapshot}
                     canFreezeOnChain={canFreezeSelected}
                     canUpdateLimit={Boolean(canFreezeSelected && selectedPass.policyContractId)}
+                    muxedTopUpAddress={
+                      ownerVault && selectedPass.contextRuleId !== undefined
+                        ? encodePassMuxedAddress(
+                            ownerVault.contractId,
+                            derivePassMuxId(selectedPass.contextRuleId)
+                          )
+                        : undefined
+                    }
                     onFreezeOnChain={handleFreezePassOnChain}
                     onUnfreezeOnChain={handleUnfreezePassOnChain}
                     onUpdateLimit={handleUpdateLimitOnChain}

@@ -1,5 +1,6 @@
 {
   "network": "testnet",
+  "protocolVersion": 30,
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "horizonUrl": "https://horizon-testnet.stellar.org",
   "liveUrl": "https://pocketpass-delta.vercel.app",
@@ -10,8 +11,10 @@
   },
   "contracts": {
     "spendingLimit": "CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5",
-    "pausableSpendingLimit": "CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG",
-    "pausableSpendingLimitWasmHash": "a21a911ff06627252189c4da365ff01b4d0e900d1aa1e5fde3c8d041f885fdc6",
+    "pausableSpendingLimit": "CCG2WEZXAJDKIHJFPUJVN6YXXPKFDRXKF63TCIKIWDMBFLJ5TAGI5EUU",
+    "pausableSpendingLimitWasmHash": "d24fd2bb9e60261e724dd4de7a76407519d9f24750f358d8ef7518ab496cbcfa",
+    "pausableSpendingLimitV1": "CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG",
+    "pausableSpendingLimitV1WasmHash": "a21a911ff06627252189c4da365ff01b4d0e900d1aa1e5fde3c8d041f885fdc6",
     "weightedThreshold": "CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE",
     "threshold": "CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S",
     "webauthnVerifier": "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
@@ -32,6 +35,29 @@
     "approvedSpendTx": "88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7",
     "approvedSpendLedger": 6351076,
     "approvedSpendAmount": "0.5000000"
+  },
+  "verifiedPausableV2Proof": {
+    "policyContractId": "CCG2WEZXAJDKIHJFPUJVN6YXXPKFDRXKF63TCIKIWDMBFLJ5TAGI5EUU",
+    "policyWasmHash": "d24fd2bb9e60261e724dd4de7a76407519d9f24750f358d8ef7518ab496cbcfa",
+    "uploadTx": "b3ae576c2b3837b7b66829e8c66a9d5d21b9b0e8aa5b0658908e3418c88f0c62",
+    "deployPolicyTx": "6ccf5b2d8f2d278f1aa19424ca7d38ddf1bb2c498cd6705fb8d38421f8a63beb",
+    "testVaultContractId": "CAND6FEJVHAZGSJKRVI6EFSO4KPPLXBTJUCX3KUJTH2LQ3XHAXQEGXYB",
+    "deployVaultTx": "dc8f3569aa5a2ae57f9054bdb7863ff1328e420c6c6dd1770be5e1c499f77858",
+    "fundVaultTx": "4a0e4ee861461bc95df21bdf456ec6ecf774d53ce069c4d5b8f1d195cad92677",
+    "addRuleTx": "2f28cc5bd885e2946ca5925dd0b7504ade1781cd04239bff702fe86b13fa9d92",
+    "setMaxPerTx": "e80dfb406e33563b88ade3e2f2957906885cdc42d32e0e6841ca87dd7b7096e0",
+    "setAllowlistTx": "5cc23aa5e332e211376061ce59ae23297b3430517431c8dafb3cddf8c872bbe2",
+    "allowedSpend1_5XlmTx": "01caba5d660c6ea1036ffa0014b078fd21e1602f1c6d7fcc15cf7280d4e3527a",
+    "rejectedOverTapDiagnostic": "HostError: Error(Auth, InvalidAction) (PerTxLimitExceeded #3251)",
+    "rejectedUnlistedMerchantDiagnostic": "HostError: Error(Auth, InvalidAction) (RecipientNotAllowed #3252)"
+  },
+  "verifiedProtocol30Cap84Proof": {
+    "protocolVersion": 30,
+    "vaultContractId": "CAND6FEJVHAZGSJKRVI6EFSO4KPPLXBTJUCX3KUJTH2LQ3XHAXQEGXYB",
+    "contextRuleId": 1,
+    "muxedPassAddress": "WAND6FEJVHAZGSJKRVI6EFSO4KPPLXBTJUCX3KUJTH2LQ3XHAXQEGAAAAAAAAAAAAER2E",
+    "topUpAmountXlm": "1.0000000",
+    "topUpTx": "17ab16bdb24a9d68b498f5bed87f32f14bbcd2eb1b0b0fb4ee324a7aa4fce893"
   },
   "verifiedPausablePolicyProof": {
     "policyContractId": "CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG",

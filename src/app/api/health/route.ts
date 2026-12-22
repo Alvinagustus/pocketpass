@@ -4,9 +4,15 @@ import { STELLAR_CONFIG } from "@/lib/stellar-config";
 import { getClaimsPersistenceMode } from "@/lib/claims";
 
 export async function GET() {
-  const rpcResult: { ok: boolean; latestLedger: number | null; error?: string } = {
+  const rpcResult: {
+    ok: boolean;
+    latestLedger: number | null;
+    protocolVersion: number | null;
+    error?: string;
+  } = {
     ok: false,
     latestLedger: null,
+    protocolVersion: null,
   };
   const contractResult: { ok: boolean; contractId: string; error?: string } = {
     ok: false,
@@ -18,6 +24,7 @@ export async function GET() {
     const ledger = await server.getLatestLedger();
     rpcResult.ok = true;
     rpcResult.latestLedger = ledger.sequence;
+    rpcResult.protocolVersion = Number(ledger.protocolVersion);
 
     try {
       await server.getContractWasmByContractId(

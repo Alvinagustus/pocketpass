@@ -23,12 +23,14 @@ import {
 import { PocketPassBrand, TactileCard } from "@/components/TactileCard";
 import { StatusStrip } from "@/components/StatusStrip";
 import { parseSep7PayUri } from "@/lib/sep7";
+import { derivePassMuxId, encodePassMuxedAddress } from "@/lib/muxed-pass";
 import {
   executeOwnerAddRule,
   executeOwnerPauseRule,
   executeOwnerUnpauseRule,
   executeSpenderTransfer,
   fundVaultFromOwnerFriendbot,
+  topUpPassViaMuxedAddress,
 } from "@/lib/soroban-browser";
 import {
   STELLAR_CONFIG,
@@ -517,6 +519,36 @@ export default function SandboxPage() {
   const contractShort = vaultContractId
     ? `${vaultContractId.slice(0, 6)}...${vaultContractId.slice(-4)}`
     : "Pending";
+  const muxedPassAddress =
+    vaultContractId && ruleId !== null
+      ? encodePassMuxedAddress(vaultContractId, derivePassMuxId(ruleId))
+      : null;
+
+  async function handleCap84TopUp() {
+    if (!ownerSecret || !muxedPassAddress) return;
+    setBusyStep("cap84");
+    setErrorBanner(null);
+    try {
+      const res = await topUpPassViaMuxedAddress({
+        senderSecret: ownerSecret,
+        muxedPassAddress,
+        amountXlm: 1,
+      });
+      if (!res.success || !res.hash) {
+        throw new Error(res.error ?? "Protocol 30 CAP-84 top-up failed.");
+      }
+      pushLog({
+        tone: "ok",
+        title: "Protocol 30 CAP-84 Top-Up (+1 XLM)",
+        detail: `Routed directly to muxed pass address ${muxedPassAddress.slice(0, 12)}...${muxedPassAddress.slice(-6)} with no memo.`,
+        txHash: res.hash,
+      });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "CAP-84 top-up failed.");
+    } finally {
+      setBusyStep(null);
+    }
+  }
 
   return (
     <main className="studio space-y-6">
@@ -664,6 +696,31 @@ export default function SandboxPage() {
                 Unpause Rule
               </button>
             </div>
+
+            {muxedPassAddress && (
+              <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-teal-950">Protocol 30 Native (CAP-84 W...)</span>
+                  <span className="rounded-full bg-teal-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-teal-900">
+                    muxId={ruleId}
+                  </span>
+                </div>
+                <p className="truncate font-mono text-[11px] text-teal-800">{muxedPassAddress}</p>
+                <button
+                  type="button"
+                  disabled={busyStep !== null}
+                  onClick={handleCap84TopUp}
+                  className="action secondary w-full justify-center text-xs"
+                >
+                  {busyStep === "cap84" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  Top-Up +1 XLM via W... (CAP-84)
+                </button>
+              </div>
+            )}
           </div>
         </section>
 

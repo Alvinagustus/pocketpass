@@ -525,6 +525,152 @@ export async function executeOwnerSetSpendingLimit(input: {
 }
 
 /**
+ * Owner-signed on-chain set_max_per_tx on PausableSpendingLimit v2.
+ * Setting maxPerTx to 0 clears the per-transaction cap.
+ */
+export async function executeOwnerSetMaxPerTx(input: {
+  vaultContractId: string;
+  ownerSecret?: string;
+  ownerSigner?: LocalSignerConfig;
+  contextRuleId: number;
+  maxPerTx: number;
+  policyContractId?: string;
+}): Promise<SponsorResult> {
+  const signerConfig: LocalSignerConfig =
+    input.ownerSigner ??
+    (() => {
+      if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
+      return { signerType: "ed25519", secret: input.ownerSecret };
+    })();
+  const policyContractId =
+    input.policyContractId ?? STELLAR_CONFIG.contracts.pausableSpendingLimit;
+  const maxPerTxStroops = BigInt(Math.round(input.maxPerTx * 10_000_000));
+
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    policyContractId,
+    "set_max_per_tx",
+    [
+      nativeToScVal(input.contextRuleId, { type: "u32" }),
+      nativeToScVal(maxPerTxStroops, { type: "i128" }),
+      Address.fromString(input.vaultContractId).toScVal(),
+    ]
+  );
+
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [0],
+    signerConfig,
+  });
+
+  return submitToSponsor(func, signedAuth);
+}
+
+/**
+ * Owner-signed on-chain set_allowed_recipients on PausableSpendingLimit v2.
+ * Passing an empty array clears the merchant allowlist.
+ */
+export async function executeOwnerSetAllowedRecipients(input: {
+  vaultContractId: string;
+  ownerSecret?: string;
+  ownerSigner?: LocalSignerConfig;
+  contextRuleId: number;
+  recipients: string[];
+  policyContractId?: string;
+}): Promise<SponsorResult> {
+  const signerConfig: LocalSignerConfig =
+    input.ownerSigner ??
+    (() => {
+      if (!input.ownerSecret) throw new Error("Missing owner signer credentials.");
+      return { signerType: "ed25519", secret: input.ownerSecret };
+    })();
+  const policyContractId =
+    input.policyContractId ?? STELLAR_CONFIG.contracts.pausableSpendingLimit;
+
+  const { func, latestLedger, authEntries } = await simulateAuthEntries(
+    policyContractId,
+    "set_allowed_recipients",
+    [
+      nativeToScVal(input.contextRuleId, { type: "u32" }),
+      xdr.ScVal.scvVec(input.recipients.map((addr) => Address.fromString(addr).toScVal())),
+      Address.fromString(input.vaultContractId).toScVal(),
+    ]
+  );
+
+  const signedAuth = await signAuthEntriesWithLocalSigner({
+    authEntries,
+    latestLedger,
+    contextRuleIds: [0],
+    signerConfig,
+  });
+
+  return submitToSponsor(func, signedAuth);
+}
+
+/**
+ * Tops up a specific pass via its Protocol 30 CAP-84 W... muxed contract address.
+ */
+export async function topUpPassViaMuxedAddress(input: {
+  senderSecret: string;
+  muxedPassAddress: string;
+  amountXlm: number;
+}): Promise<{ success: boolean; hash?: string; error?: string }> {
+  const senderKp = Keypair.fromSecret(input.senderSecret);
+  const server = new rpc.Server(STELLAR_CONFIG.rpcUrl);
+  const senderAcct = await server.getAccount(senderKp.publicKey());
+  const amountStroops = BigInt(Math.round(input.amountXlm * 10_000_000));
+
+  const tx = new TransactionBuilder(
+    new Account(senderKp.publicKey(), senderAcct.sequenceNumber()),
+    {
+      fee: BASE_FEE,
+      networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+    }
+  )
+    .addOperation(
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(
+              STELLAR_CONFIG.contracts.nativeXlmSac
+            ).toScAddress(),
+            functionName: "transfer",
+            args: [
+              Address.fromString(senderKp.publicKey()).toScVal(),
+              Address.fromString(input.muxedPassAddress).toScVal(),
+              nativeToScVal(amountStroops, { type: "i128" }),
+            ],
+          })
+        ),
+        auth: [],
+      })
+    )
+    .setTimeout(60)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    return { success: false, error: `CAP-84 top-up simulation failed: ${sim.error}` };
+  }
+  const prepared = rpc.assembleTransaction(tx, sim).build();
+  prepared.sign(senderKp);
+  const sent = await server.sendTransaction(prepared);
+  if (sent.status !== "PENDING") {
+    return { success: false, error: `Unexpected top-up status: ${sent.status}` };
+  }
+
+  for (let i = 0; i < 30; i++) {
+    const status = await server.getTransaction(sent.hash);
+    if (status.status === "SUCCESS") return { success: true, hash: sent.hash };
+    if (status.status === "FAILED") {
+      return { success: false, error: "CAP-84 top-up transaction failed on-chain." };
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return { success: false, error: "CAP-84 top-up transaction timed out." };
+}
+
+/**
  * Owner-signed on-chain remove_context_rule(contextRuleId) to Freeze/Revoke a pass.
  */
 export async function executeOwnerRemoveRule(input: {

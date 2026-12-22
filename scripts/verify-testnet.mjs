@@ -22,9 +22,16 @@ function collectTxProofs() {
 
   add("hardwarePasskey.approvedSpendTx", deployments.verifiedHardwarePasskeyDemo?.approvedSpendTx);
 
-  const pausable = deployments.verifiedPausablePolicyProof ?? {};
-  for (const [key, val] of Object.entries(pausable)) {
-    if (key.endsWith("Tx")) add(`pausable.${key}`, val);
+  const sections = [
+    ["pausableV2", deployments.verifiedPausableV2Proof],
+    ["cap84", deployments.verifiedProtocol30Cap84Proof],
+    ["pausableV1", deployments.verifiedPausablePolicyProof],
+  ];
+  for (const [prefix, obj] of sections) {
+    if (!obj) continue;
+    for (const [key, val] of Object.entries(obj)) {
+      if (key.endsWith("Tx") || key === "setMaxPerTx") add(`${prefix}.${key}`, val);
+    }
   }
 
   const txHashes = deployments.txHashes ?? {};
@@ -44,7 +51,6 @@ async function main() {
   console.log(`RPC: ${rpcUrl}`);
   console.log(`Horizon: ${horizonUrl}\n`);
 
-  // 1. Verify PausableSpendingLimit contract exists & WASM hash matches
   total += 1;
   const server = new rpc.Server(rpcUrl);
   const policyId = deployments.contracts?.pausableSpendingLimit;
@@ -55,7 +61,9 @@ async function main() {
     const actualHash = createHash("sha256").update(wasmBytes).digest("hex");
     if (actualHash === expectedHash) {
       passed += 1;
-      console.log(`[PASS] Contract ${policyId} (WASM hash matched, L#${ledger.sequence})`);
+      console.log(
+        `[PASS] Contract ${policyId} (WASM hash matched, Protocol ${ledger.protocolVersion}, L#${ledger.sequence})`
+      );
     } else {
       console.log(`[FAIL] Contract ${policyId} WASM mismatch: ${actualHash} !== ${expectedHash}`);
     }
@@ -63,7 +71,6 @@ async function main() {
     console.log(`[FAIL] Contract ${policyId} check failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // 2. Verify all recorded TX hashes on Horizon Testnet
   const proofs = collectTxProofs();
   for (const proof of proofs) {
     total += 1;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ExternalLink, Loader2, ScrollText, ShieldCheck, Snowflake, Trash2, Unlock } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, Loader2, ScrollText, ShieldCheck, Snowflake, Trash2, Unlock } from "lucide-react";
 import { STELLAR_CONFIG, getExplorerTxUrl, type AssetCode } from "@/lib/stellar-config";
 
 interface PolicyControlsProps {
@@ -16,6 +16,7 @@ interface PolicyControlsProps {
   auditSnapshot: Record<string, unknown>;
   canFreezeOnChain: boolean;
   canUpdateLimit?: boolean;
+  muxedTopUpAddress?: string;
   onFreezeOnChain: () => void;
   onUnfreezeOnChain: () => void;
   onUpdateLimit?: (newCap: number) => void;
@@ -34,6 +35,7 @@ export function PolicyControls({
   auditSnapshot,
   canFreezeOnChain,
   canUpdateLimit = false,
+  muxedTopUpAddress,
   onFreezeOnChain,
   onUnfreezeOnChain,
   onUpdateLimit,
@@ -42,6 +44,7 @@ export function PolicyControls({
   const [showAudit, setShowAudit] = useState(false);
   const [limitInput, setLimitInput] = useState(String(dailyCap));
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [copiedMux, setCopiedMux] = useState(false);
 
   useEffect(() => {
     setLimitInput(String(dailyCap));
@@ -69,6 +72,26 @@ export function PolicyControls({
         <span className="text-sm font-medium text-slate-600">Daily limit</span>
         <span className="font-mono font-semibold">{dailyCap} {asset}</span>
       </div>
+      {muxedTopUpAddress && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-200/80 bg-teal-50/60 px-3 py-2 text-xs">
+          <div className="min-w-0">
+            <p className="font-semibold text-teal-950">Protocol 30 CAP-84 Top-Up</p>
+            <p className="truncate font-mono text-teal-800">{muxedTopUpAddress}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(muxedTopUpAddress).catch(() => {});
+              setCopiedMux(true);
+              setTimeout(() => setCopiedMux(false), 1800);
+            }}
+            className="text-link shrink-0 text-teal-900"
+          >
+            {copiedMux ? <Check size={14} /> : <Copy size={14} />}
+            {copiedMux ? "Copied" : "Copy"}
+          </button>
+        </div>
+      )}
       {canUpdateLimit && onUpdateLimit && (
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
           <input

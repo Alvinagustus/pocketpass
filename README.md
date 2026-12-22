@@ -5,7 +5,7 @@
 Live app: https://pocketpass-delta.vercel.app
 60-Second Solo Judge Sandbox (no Touch ID required): https://pocketpass-delta.vercel.app/sandbox
 
-Built for **Stellar Hacks: Full Orbit** on **OpenZeppelin v0.8.0 Smart Accounts** plus a custom Rust **`PausableSpendingLimit`** Soroban policy contract (`contracts/pausable-spending-limit/src/lib.rs`) that pauses and resumes spending passes without deleting rules or resetting rolling-window spent history.
+Built for **Stellar Hacks: Full Orbit** on **OpenZeppelin v0.8.0 Smart Accounts**, **Protocol 30 `CAP-84` (`W...`) muxed pass routing**, and our custom Rust **`PausableSpendingLimit` v2** Soroban policy contract (`contracts/pausable-spending-limit/src/lib.rs`) featuring non-resetting pause/unpause, per-transaction tap caps (`max_per_tx`), and optional merchant allowlists (`allowed_recipients`).
 
 ## 10-Second Judge Verification
 
@@ -17,7 +17,14 @@ pnpm verify:testnet
 
 | Proof Item | Verified Stellar Testnet Link | Notes |
 | :--- | :--- | :--- |
-| **`PausableSpendingLimit` Contract** | [`CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG`](https://stellar.expert/explorer/testnet/contract/CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG) | Custom Rust policy contract (WASM `a21a911ff066...885fdc6`) |
+| **`PausableSpendingLimit` v2 Contract** | [`CCG2WEZXAJDKIHJFPUJVN6YXXPKFDRXKF63TCIKIWDMBFLJ5TAGI5EUU`](https://stellar.expert/explorer/testnet/contract/CCG2WEZXAJDKIHJFPUJVN6YXXPKFDRXKF63TCIKIWDMBFLJ5TAGI5EUU) | Custom Rust v2 (`max_per_tx`, `allowed_recipients`, WASM `d24fd2bb...6cbcfa`) |
+| **v2 Policy WASM Upload** | [`b3ae576c2b38...8f0c62`](https://stellar.expert/explorer/testnet/tx/b3ae576c2b3837b7b66829e8c66a9d5d21b9b0e8aa5b0658908e3418c88f0c62) | Optimized 20,597-byte WASM (12 exported functions, 14 Rust tests) |
+| **v2 Policy Contract Deploy** | [`6ccf5b2d8f2d...a63beb`](https://stellar.expert/explorer/testnet/tx/6ccf5b2d8f2d278f1aa19424ca7d38ddf1bb2c498cd6705fb8d38421f8a63beb) | Deployed `CCG2WE...I5EUU` on Protocol 30 Testnet |
+| **v2 `set_max_per_tx` (2 XLM)** | [`e80dfb406e33...7096e0`](https://stellar.expert/explorer/testnet/tx/e80dfb406e33563b88ade3e2f2957906885cdc42d32e0e6841ca87dd7b7096e0) | Rejects 3 XLM tap (`PerTxLimitExceeded #3251`) |
+| **v2 `set_allowed_recipients`** | [`5cc23aa5e332...72bbe2`](https://stellar.expert/explorer/testnet/tx/5cc23aa5e332e211376061ce59ae23297b3430517431c8dafb3cddf8c872bbe2) | Rejects unlisted destination (`RecipientNotAllowed #3252`) |
+| **v2 Allowed Spend (1.5 XLM)** | [`01caba5d660c...e3527a`](https://stellar.expert/explorer/testnet/tx/01caba5d660c6ea1036ffa0014b078fd21e1602f1c6d7fcc15cf7280d4e3527a) | Succeeds to allowlisted merchant under 2 XLM per-tx cap |
+| **Protocol 30 `CAP-84` `W...` Top-Up** | [`17ab16bdb24a...fce893`](https://stellar.expert/explorer/testnet/tx/17ab16bdb24a9d68b498f5bed87f32f14bbcd2eb1b0b0fb4ee324a7aa4fce893) | 1 XLM routed to `WAND6F...AAER2E` (`muxId=1`, zero memo) |
+| **`PausableSpendingLimit` v1 Contract** | [`CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG`](https://stellar.expert/explorer/testnet/contract/CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG) | Kept for backward compatibility (WASM `a21a911ff066...885fdc6`) |
 | **Hardware WebAuthn Spend (0.5 XLM)** | [`88b271066735...05a7f7`](https://stellar.expert/explorer/testnet/tx/88b271066735ef2e4c3499a4b6e3ec471e428020c13595dd879b887b8705a7f7) | Ledger `#6351076`, Android Chrome P-256 Passkey, 0 XLM spender gas |
 | **Policy WASM Upload** | [`01755ff3c1f4...8aa504`](https://stellar.expert/explorer/testnet/tx/01755ff3c1f4e35bafa552d592a905fc77adbfaee07c0c904ead9d68ca8aa504) | Uploaded optimized `pausable_spending_limit.wasm` |
 | **Policy Contract Deploy** | [`a5610d72e9a8...039935`](https://stellar.expert/explorer/testnet/tx/a5610d72e9a8eadef8a0c441c92095f4166402beb4d9be7c8dd227fac1039935) | Deployed `CBWPRH...EPHIG` on Testnet |
@@ -46,7 +53,8 @@ PocketPass turns OpenZeppelin v0.8.0 Smart Account rules and our custom `Pausabl
 
 ## Security Architecture
 
-- **Custom Rust `PausableSpendingLimit` Policy**: Wraps OpenZeppelin `stellar-accounts = "0.8.0"` `spending_limit` with persistent per-`(smart_account, context_rule_id)` pause flags, tested with 9 adversarial Rust unit tests (`cargo test`).
+- **Custom Rust `PausableSpendingLimit` v2 Policy**: Wraps OpenZeppelin `stellar-accounts = "0.8.0"` `spending_limit` with persistent per-`(smart_account, context_rule_id)` pause flags, per-transaction tap caps (`max_per_tx`, error `#3251`), and optional merchant allowlists (`allowed_recipients`, error `#3252`), verified with **14 adversarial Rust unit tests** (`cargo test`).
+- **Protocol 30 Native `CAP-84` (`W...`) Routing**: Every spending pass gets a deterministic `W...` muxed contract address encoding `(vaultContractId, muxId = contextRuleId)` so anyone can top up or refund a specific pass without a memo (`src/lib/muxed-pass.ts`).
 - **WebAuthn P-256 Primary Signer**: Uses `crypto.subtle` to extract exact 65-byte uncompressed secp256r1 (`0x04...`) public keys and normalizes ASN.1 DER signatures to 64-byte low-S compact format (`src/lib/webauthn-p256.ts`). Ed25519 is offered for browsers without WebAuthn and the `/sandbox` demo.
 - **Relay XDR Inspection (`/api/relay`)**: Parses incoming XDR with `@stellar/stellar-sdk` before forwarding to OpenZeppelin Channels. Allows only `InvokeHostFunction` operations targeting allowlisted PocketPass/OZ/SAC contracts or known Smart Account methods, enforces a hard fee ceiling (`5,000,000` stroops), and rejects `AccountMerge`, `SetOptions`, fee bumps, and unlisted contracts.
 - **Zero-Trust Auth, SAS Lockout & Redis Scoping**:
@@ -61,7 +69,8 @@ PocketPass turns OpenZeppelin v0.8.0 Smart Account rules and our custom `Pausabl
 
 | Component | Testnet Contract ID |
 | :--- | :--- |
-| **PausableSpendingLimit (Custom Rust)** | `CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG` |
+| **PausableSpendingLimit v2 (Custom Rust)** | `CCG2WEZXAJDKIHJFPUJVN6YXXPKFDRXKF63TCIKIWDMBFLJ5TAGI5EUU` |
+| **PausableSpendingLimit v1 (Legacy)** | `CBWPRHKOR5CACQ2X2KGWGUEQXEZWTUX3EVYTHFQO22L3SU2GIQUEPHIG` |
 | **SpendingLimit Policy (OZ v0.8.0 legacy)** | `CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5` |
 | **WeightedThreshold Policy (OZ v0.8.0)** | `CDBYLFLUNPAYGE3AHZSMB4TFWECFCCHX6CJFMFO6HRPKK2W5PFU2LCKE` |
 | **Threshold Policy (OZ v0.8.0)** | `CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S` |
